@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+# plugin-registry is a module that hosts import; the release ships the
+# plugin-registry command, which release workflows run (publish, index
+# build) and plugin authors use locally (dev keygen). Archives only: no
+# Homebrew formula, since nobody installs it as an everyday tool.
+project_name: plugin-registry
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: plugin-registry
+    main: ./cmd/plugin-registry
+    binary: plugin-registry
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.Version={{.Version}}
+    mod_timestamp: '{{ .CommitTimestamp }}'
+
+archives:
+  - id: default
+    ids:
+      - plugin-registry
+    formats:
+      - tar.gz
+    # this name template makes the OS and Arch compatible with the results of uname.
+    name_template: >-
+      {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
+
+checksum:
+  name_template: 'checksums.txt'

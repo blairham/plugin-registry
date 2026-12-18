@@ -38,7 +38,7 @@ being built.
 | `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `index build`, `dev keygen` |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |
 
-`PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCRAnonymous ./source` reads a public package from
+`PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCR ./source` reads a public package from
 ghcr.io; it is skipped otherwise.
 
 ## Conventions
@@ -48,3 +48,15 @@ ghcr.io; it is skipped otherwise.
 - Neutral names only in code, docs, examples, issues and PRs: example.dev, `acme/*`, the blairham
   tools. Never name an employer's repos, services or infrastructure.
 - Plugins follow the hashicorp/go-plugin over gRPC pattern chaos-lab already uses.
+
+## Releases and the index
+
+- Releases are release-please's: merge its "chore(main): release X.Y.Z" pull request. GoReleaser ships
+  `plugin-registry` archives for linux and darwin; there is no Homebrew formula.
+- `catalog.yaml` is the hand-kept half of the plugin index (descriptions, yanks, deprecations).
+  `.github/workflows/index.yml` rebuilds and signs `ghcr.io/blairham/registry-index` on a schedule,
+  on a catalog change, and when a plugin's `publish-plugin.yml` dispatches `plugin-released`. Hosts
+  trust the index only when it is signed by that workflow on `main`.
+- A plugin is published by `publish-plugin.yml` in its own repository, on the release's `published`
+  event, so its signature carries `@refs/tags/v<version>`. It cannot be a reusable workflow here:
+  the certificate would then name this repository's workflow and ref instead.

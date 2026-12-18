@@ -1,0 +1,17 @@
+# The hand-kept part of the plugin index: which plugins exist, what they are,
+# and which versions are yanked or deprecated, with the reason. The index
+# workflow (.github/workflows/index.yml) reads every version's digest and
+# platforms from the registry and merges this in. A yank or deprecation
+# always needs a reason: the host prints it.
+#
+#   yanked:
+#     0.6.1: tears down the wrong namespace on a shared cluster
+#   deprecated:
+#     0.6.0: use 0.7
+plugins:
+  chaos-lab/provider/kind-compose:
+    description: Run chaos-lab scenarios against a kind-compose project
+    source: https://github.com/blairham/kind-compose-provider
+  chaos-lab/provider/k3s:
+    description: Run chaos-lab scenarios in a k3s cluster in one container per run
+    source: https://github.com/blairham/k3s-provider

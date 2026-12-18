@@ -88,6 +88,22 @@ func Build(
 			return nil, fmt.Errorf("%s: %w", k, err)
 		}
 		p, err := buildPlugin(ctx, a, src, c.Plugins[k], prev)
+		if errors.Is(err, source.ErrUnreadable) {
+			// Not published yet, or not public yet. The index is advisory,
+			// so it is built without this plugin, keeping what the previous
+			// index knew of it; Skipped says so.
+			d.Skipped = append(d.Skipped, fmt.Sprintf("%s: %v", k, err))
+			if old, ok := prev.plugin(k); ok {
+				e := c.Plugins[k]
+				kept := Plugin{Description: e.Description, Source: e.Source, Versions: map[string]Release{}}
+				for v, r := range old.Versions {
+					r.Yanked, r.Deprecated = e.Yanked[v], e.Deprecated[v]
+					kept.Versions[v] = r
+				}
+				d.Plugins[k] = kept
+			}
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", k, err)
 		}
@@ -135,4 +151,12 @@ func buildPlugin(ctx context.Context, a address.Address, src source.Source, e En
 		}
 	}
 	return p, nil
+}
+
+func (d *Document) plugin(k string) (Plugin, bool) {
+	if d == nil {
+		return Plugin{}, false
+	}
+	p, ok := d.Plugins[k]
+	return p, ok
 }
