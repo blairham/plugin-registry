@@ -35,6 +35,7 @@ being built.
 | `devconfig` | The user's dev file (`$XDG_CONFIG_HOME/<host>/dev.yaml`): overrides and trusted dev keys |
 | `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, `Mirror`, `Prune`, `LoadDev`, mirrors, trust, compatibility |
 | `hostcmd` | The shared commands (hashicorp/cli): init, update, `<group> list/search/path/mirror`, cache prune, dev link/unlink/list/trust |
+| `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `index build`, `dev keygen` |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |
 
 `PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCRAnonymous ./source` reads a public package from

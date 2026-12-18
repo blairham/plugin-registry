@@ -135,9 +135,9 @@ func ctx() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// parse parses args into opts. It accepts -flag as well as --flag, as the
-// hosts' own commands do.
-func parse(opts any, args []string) ([]string, error) {
+// ParseFlags parses args into opts with go-flags. It accepts -flag as well as
+// --flag, as the hosts' own commands do.
+func ParseFlags(opts any, args []string) ([]string, error) {
 	norm := make([]string, 0, len(args))
 	for i, a := range args {
 		if a == "--" {
@@ -174,7 +174,7 @@ func runInit(c *command, args []string) int {
 	var opts struct {
 		Locked bool `long:"locked"`
 	}
-	if rest, err := parse(&opts, args); err != nil || len(rest) != 0 {
+	if rest, err := ParseFlags(&opts, args); err != nil || len(rest) != 0 {
 		return c.usage(err)
 	}
 	h, err := c.o.Host()
@@ -214,7 +214,7 @@ func warnYanked(ctx context.Context, c *command, h *host.Host) int {
 }
 
 func runUpdate(c *command, args []string) int {
-	only, err := parse(&noOptions{}, args)
+	only, err := ParseFlags(&noOptions{}, args)
 	if err != nil {
 		return c.usage(err)
 	}
@@ -233,7 +233,7 @@ func runUpdate(c *command, args []string) int {
 }
 
 func runList(c *command, args []string) int {
-	if rest, err := parse(&noOptions{}, args); err != nil || len(rest) != 0 {
+	if rest, err := ParseFlags(&noOptions{}, args); err != nil || len(rest) != 0 {
 		return c.usage(err)
 	}
 	h, err := c.o.Host()
@@ -275,7 +275,7 @@ func runSearch(c *command, args []string) int {
 	var opts struct {
 		Namespace string `long:"namespace"`
 	}
-	rest, err := parse(&opts, args)
+	rest, err := ParseFlags(&opts, args)
 	if err != nil || len(rest) != 1 {
 		return c.usage(err)
 	}
@@ -311,7 +311,7 @@ func runSearch(c *command, args []string) int {
 }
 
 func runPath(c *command, args []string) int {
-	rest, err := parse(&noOptions{}, args)
+	rest, err := ParseFlags(&noOptions{}, args)
 	if err != nil || len(rest) != 1 {
 		return c.usage(err)
 	}
@@ -330,7 +330,7 @@ func runPath(c *command, args []string) int {
 }
 
 func runMirror(c *command, args []string) int {
-	rest, err := parse(&noOptions{}, args)
+	rest, err := ParseFlags(&noOptions{}, args)
 	if err != nil || len(rest) != 1 {
 		return c.usage(err)
 	}
@@ -352,7 +352,7 @@ func runMirror(c *command, args []string) int {
 }
 
 func runPrune(c *command, args []string) int {
-	if rest, err := parse(&noOptions{}, args); err != nil || len(rest) != 0 {
+	if rest, err := ParseFlags(&noOptions{}, args); err != nil || len(rest) != 0 {
 		return c.usage(err)
 	}
 	h, err := c.o.Host()
@@ -380,7 +380,7 @@ func devFile(c *command) (*devconfig.File, string, error) {
 }
 
 func runDevLink(c *command, args []string) int {
-	rest, err := parse(&noOptions{}, args)
+	rest, err := ParseFlags(&noOptions{}, args)
 	if err != nil || len(rest) != 2 {
 		return c.usage(err)
 	}
@@ -407,7 +407,7 @@ func runDevLink(c *command, args []string) int {
 }
 
 func runDevUnlink(c *command, args []string) int {
-	rest, err := parse(&noOptions{}, args)
+	rest, err := ParseFlags(&noOptions{}, args)
 	if err != nil || len(rest) != 1 {
 		return c.usage(err)
 	}
@@ -436,7 +436,7 @@ func runDevUnlink(c *command, args []string) int {
 }
 
 func runDevList(c *command, args []string) int {
-	if rest, err := parse(&noOptions{}, args); err != nil || len(rest) != 0 {
+	if rest, err := ParseFlags(&noOptions{}, args); err != nil || len(rest) != 0 {
 		return c.usage(err)
 	}
 	f, p, err := devFile(c)
@@ -464,7 +464,7 @@ func runDevList(c *command, args []string) int {
 }
 
 func runDevTrust(c *command, args []string) int {
-	rest, err := parse(&noOptions{}, args)
+	rest, err := ParseFlags(&noOptions{}, args)
 	if err != nil || len(rest) != 2 {
 		return c.usage(err)
 	}
