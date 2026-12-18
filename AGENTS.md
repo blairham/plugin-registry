@@ -28,6 +28,7 @@ being built.
 | `cache` | The digest-keyed plugin cache |
 | `source` | Where artifacts are read from: a registry (anonymous by default) or an OCI layout on disk |
 | `artifact` | Publish, inspect and install plugin artifacts; every blob goes through the cache |
+| `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries |
 
 `PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCRAnonymous ./source` reads a public package from
 ghcr.io; it is skipped otherwise.
