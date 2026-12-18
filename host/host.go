@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -387,3 +388,30 @@ func isDevBuild(v string) bool {
 
 // trustedRoot is the Sigstore trusted root keyless signatures chain to.
 func (h *Host) trustedRoot() (*root.TrustedRoot, error) { return trustroot.Default() }
+
+// InstallAll fetches every plugin the lock pins for this machine into the
+// cache, checking each against this host, and returns how many there are.
+func (h *Host) InstallAll(ctx context.Context) (int, error) {
+	l, err := h.Lock()
+	if err != nil {
+		return 0, err
+	}
+	r, err := h.Resolver()
+	if err != nil {
+		return 0, err
+	}
+	for _, k := range slices.Sorted(maps.Keys(l.Plugins)) {
+		a, perr := address.Parse(k, address.Defaults{})
+		if perr != nil {
+			return 0, perr
+		}
+		got, ierr := r.Install(ctx, l, a, Platform())
+		if ierr != nil {
+			return 0, fmt.Errorf("%s: %w", k, ierr)
+		}
+		if cerr := h.compatible(a, got.Config); cerr != nil {
+			return 0, cerr
+		}
+	}
+	return len(l.Plugins), nil
+}
