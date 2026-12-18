@@ -247,7 +247,7 @@ At run time, in this order:
 1. **A dev override** (see *Developer mode*). Every run that uses one says so, on stderr, by address
    and path.
 2. **The lock:** the binary at the locked digest, from the cache.
-3. **`PATH`,** only for a plugin that is neither required nor locked. That is today's behaviour, so
+3. **`PATH`,** only for a plugin that is neither required nor locked. That is today's behavior, so
    no existing setup breaks when this lands. Once a project has a lock, a plugin found on `PATH`
    that the lock does not name is a warning.
 
@@ -499,7 +499,7 @@ chaos-lab init --mirror ghcr.io/blairham=oci-layout:$HOME/.local/share/blairham/
 
 A change that spans a host and a plugin, such as a new field in chaos-lab's provider contract, uses a
 `go.work` file listing both checkouts, so the plugin builds against the local host module. The `dev
-link` build runs inside the module directory and honours a `go.work` it finds there.
+link` build runs inside the module directory and honors a `go.work` it finds there.
 
 ## Reproducibility and lifecycle
 
@@ -558,7 +558,7 @@ from the cache. If the cache no longer has it, `down` fails and names the versio
   Users see the `init` check's message instead of a failure mid-run.
 - **`minHostVersion`** turns "this plugin needs a newer host" into one sentence naming the upgrade. A
   development build of a host is never blocked by it.
-- **Proxies.** Every fetch honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
+- **Proxies.** Every fetch honors `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
 
 ## Distribution
 

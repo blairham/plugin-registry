@@ -5,13 +5,31 @@ applies too; this file wins on conflict.
 
 ## Project overview
 
-A shared Go module for distributing **providers** (plugin binaries) and **fragments** (parameterized
-configuration) as OCI artifacts, for chaos-lab, kind-compose and kind-aws. The design is in
-`docs/design.md`; there is no code yet.
+A shared Go module that chaos-lab and kind-compose import to resolve, verify, pin and cache their
+plugins, distributed as OCI artifacts on public GHCR. The design is in `docs/design.md`; Phase 1 is
+being built.
+
+## Quick reference
+
+| Target | Does |
+|---|---|
+| `make build` | `go build ./...` |
+| `make test` | `go test -race ./...` (CI runs it; locally, narrow with `-run` on the package you touched) |
+| `make vet`, `make tidy`, `make fmt` | The usual |
+
+## Structure
+
+| Package | Holds |
+|---|---|
+| `address` | Plugin addresses: `[<registry>/]<namespace>/<host>/<kind>/<name>` |
+| `version` | `X.Y.Z` versions, constraints, and choosing a version |
+| `digest` | `sha256:<hex>` digests and streaming verification |
+| `lock` | The lock file: format, validation, frozen mode, atomic locked writes |
+| `cache` | The digest-keyed plugin cache |
 
 ## Conventions
 
-- The design doc is the source of truth until code lands. A change to behaviour changes the doc in
+- The design doc is the source of truth until code lands. A change to behavior changes the doc in
   the same PR.
 - Neutral names only in code, docs, examples, issues and PRs: example.dev, `acme/*`, the blairham
   tools. Never name an employer's repos, services or infrastructure.
