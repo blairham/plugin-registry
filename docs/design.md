@@ -29,7 +29,8 @@ brew:      chaos-lab                         kind-compose      (docker: a prereq
 - **Verification is mandatory.** No flag skips a digest or signature check.
 
 Phase 1 is the registry. Phase 2, shared parameterized configuration ("fragments") and a layered
-override model, is recorded at the end as a direction, not a commitment.
+override model, is recorded at the end as a direction, not a commitment, except that fragments stay
+out of the hosts (*Where fragments live*).
 
 ## The problem
 
@@ -655,17 +656,37 @@ definition instead of keeping a copy, and the copies stop drifting.
 - A fragment declares `inputs:`. A consumer supplies `with:` and can reach nothing else.
 - A fragment carries the contract, never the placement. An allowlist of keys keeps cluster, context,
   namespace, registry and scheduling out, because only the invocation knows those.
-- `requires:` pulls in other fragments **and plugins**, so using a service also locks the plugins it
-  needs.
+- `requires:` pulls in other fragments, and names the plugins the service needs. The renderer checks
+  that the project already requires those plugins, and names any that are missing; it never adds
+  them to the lock itself (see *Where fragments live*).
 - Two versions of one fragment in a project, or one fragment with two sets of inputs, is an error
   rather than a merge decided by position.
 - Fragments are OCI artifacts in this registry, locked by digest in the same lock files.
+
+### Where fragments live
+
+Decided 2026-12-18: **fragments are opt-in and stay out of the hosts.** A project that does not use
+them pays nothing for them, in config, commands or code.
+
+- **The registry stays generic.** A fragment is one more OCI artifact type: signed, published and
+  pinned by digest in the same lock files as plugins. The shared module learns the artifact type
+  and nothing about inputs, layers or rendering.
+- **Rendering is its own tool**, installed or required only by projects that use fragments. It reads
+  the project's fragment references, `with:` values and layers, and writes plain environment files
+  (compose files, `kind-compose.yml`). `why` and `render --diff` belong to it too.
+- **Hosts never see a fragment.** kind-compose consumes the rendered files as it consumes any others,
+  and chaos-lab sees only the environment kind-compose stands up. A fragment is not a chaos-lab
+  provider: a provider stands an environment up, while a fragment decides what goes in one.
+- **A fragment does not change a host's lock.** Having it pull its plugins into the lock would need a
+  second resolve pass driven by the renderer. Instead the renderer checks that the project requires
+  them and names the missing ones, as `init` names a missing prerequisite. The cost is one line per
+  plugin in the project's config; in return the lock never changes as a side effect of rendering.
 
 ### Configuration layers
 
 Untyped overlay files cannot delete a key, are not scoped to what their author owns, and cannot say
 which file set a value. Phase 2 replaces them, for anything that comes from a fragment, with layers
-in a fixed order:
+the renderer applies in a fixed order:
 
 fragment defaults < required fragments < **features** < **profile** < **patches** < **local** < CLI
 
@@ -701,6 +722,5 @@ Measured 2026-12-18 with anonymous requests only:
   answer, not a change of registry.
 - **The kind-aws target contract,** in full: the calls, the descriptions it returns, and the
   ownership and teardown state it records in the cluster.
-- **When this repository is pushed,** and whether it is public.
 - **Phase 2:** fragment outputs (a requirement handing its address to the fragment that requires it),
   requirements on a capability rather than a named fragment, and whether "fragments" stays the name.
