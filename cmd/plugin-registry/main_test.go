@@ -34,6 +34,7 @@ func TestTheDeveloperFlow(t *testing.T) {
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("CI", "") // CI makes a host frozen; this test resolves a fresh lock
 
 	cmd(t, 0, "dev", "keygen")
 	if out := cmd(t, 1, "dev", "keygen"); !strings.Contains(out, "exists") {
