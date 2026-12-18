@@ -148,3 +148,8 @@ func withKey(e verify.SignedEntity, k Key, sum []byte) (lock.Signer, error) {
 	}
 	return lock.Signer{Issuer: KeyIssuer, Identity: digest.Algorithm + ":" + fmt.Sprintf("%x", fp)}, nil
 }
+
+// ParsePublicKey reads a PEM public key, as GenerateKey writes it.
+func ParsePublicKey(pemBytes []byte) (crypto.PublicKey, error) {
+	return cryptoutils.UnmarshalPEMToPublicKey(pemBytes)
+}

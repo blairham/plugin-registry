@@ -18,6 +18,7 @@ import (
 
 	"github.com/blairham/plugin-registry/address"
 	"github.com/blairham/plugin-registry/cache"
+	"github.com/blairham/plugin-registry/devconfig"
 	"github.com/blairham/plugin-registry/digest"
 	"github.com/blairham/plugin-registry/lock"
 )
@@ -145,4 +146,45 @@ func fileDigest(p string) (digest.Digest, error) {
 	}
 	defer f.Close() //nolint:errcheck // read-only
 	return digest.FromReader(f)
+}
+
+// LoadDev reads the user's dev file for this host (devconfig.Path) and adds
+// its overrides and trusted keys to h. Overrides already set on h win.
+func (h *Host) LoadDev() error {
+	p, err := devconfig.Path(h.Name)
+	if err != nil {
+		return err
+	}
+	f, err := devconfig.Load(p)
+	if err != nil {
+		return err
+	}
+	if h.DevOverrides == nil {
+		h.DevOverrides = map[string]string{}
+	}
+	for k, v := range f.Overrides {
+		if _, set := h.DevOverrides[k]; !set {
+			h.DevOverrides[k] = v
+		}
+	}
+	keys, err := f.TrustedKeys()
+	if err != nil {
+		return err
+	}
+	h.DevKeys = append(h.DevKeys, keys...)
+	h.devFile = p
+	return nil
+}
+
+// PluginEnv is what a host adds to a plugin's environment: the dev file it
+// read, under the variable that names it, so a nested host the plugin runs
+// sees the same overrides. It is empty when there is no dev file.
+func (h *Host) PluginEnv() []string {
+	if h.devFile == "" {
+		return nil
+	}
+	if _, err := os.Stat(h.devFile); err != nil {
+		return nil
+	}
+	return []string{devconfig.EnvVar(h.Name) + "=" + h.devFile}
 }
