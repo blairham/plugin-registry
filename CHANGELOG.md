@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.0](https://github.com/blairham/plugin-registry/compare/v0.0.0...v0.1.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* cache.DefaultDir takes the host's name, and a host's plugins move out of ~/Library/Caches/blairham/plugins (or ~/.cache/blairham/plugins); the old directory is no longer read and can be deleted.
+
+### Added
+
+* keep each host's plugins in its own data directory, by name ([#8](https://github.com/blairham/plugin-registry/issues/8)) ([7d23393](https://github.com/blairham/plugin-registry/commit/7d233935d56f79a0a6b5f0bd5e08b451a5ecec7d))
+
 ## 0.0.0 (2026-12-18)
 
 
