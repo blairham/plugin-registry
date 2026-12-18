@@ -26,6 +26,11 @@ being built.
 | `digest` | `sha256:<hex>` digests and streaming verification |
 | `lock` | The lock file: format, validation, frozen mode, atomic locked writes |
 | `cache` | The digest-keyed plugin cache |
+| `source` | Where artifacts are read from: a registry (anonymous by default) or an OCI layout on disk |
+| `artifact` | Publish, inspect and install plugin artifacts; every blob goes through the cache |
+
+`PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCRAnonymous ./source` reads a public package from
+ghcr.io; it is skipped otherwise.
 
 ## Conventions
 
