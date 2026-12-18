@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/blairham/plugin-registry/address"
-	"github.com/blairham/plugin-registry/cache"
 	"github.com/blairham/plugin-registry/devconfig"
 	"github.com/blairham/plugin-registry/digest"
 	"github.com/blairham/plugin-registry/lock"
@@ -74,13 +73,11 @@ func (h *Host) devBuild(ctx context.Context, a address.Address, dir string) (str
 	if err != nil {
 		return "", err
 	}
-	base := h.Cache.Dir
-	if base == "" {
-		if base, err = cache.DefaultDir(); err != nil {
-			return "", err
-		}
+	c, err := h.cache()
+	if err != nil {
+		return "", err
 	}
-	out := filepath.Join(filepath.Dir(base), "dev-builds", sum, a.Name+"-"+a.Kind)
+	out := filepath.Join(c.Dir, "dev-builds", sum, a.Name+"-"+a.Kind)
 	if _, err = os.Stat(out); err == nil {
 		return out, nil
 	}

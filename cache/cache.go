@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cache stores plugin content by digest, shared by every host on the
-// machine. An entry is written under a temporary name, checked against its
-// digest and only then renamed into place, so a half-written entry is never
-// visible. Every read checks the digest again, so a cached binary that changed
-// on disk is refused before it is run.
+// Package cache stores a host's plugins. Content lives by digest in a store
+// (blobs/sha256/<hex>); a plugin a host runs is also linked at a readable
+// path (<namespace>/<kind>/<name>/<version>/<name>-<kind>), so process lists
+// and paths name it. An entry is written under a temporary name, checked
+// against its digest and only then renamed into place, so a half-written
+// entry is never visible. Every read checks the digest again, so a cached
+// binary that changed on disk is refused before it is run.
 package cache
 
 import (
@@ -16,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/blairham/plugin-registry/digest"
 )
@@ -23,26 +26,38 @@ import (
 // ErrNotFound reports a digest the cache does not hold.
 var ErrNotFound = errors.New("not in cache")
 
-// Cache is a directory of content keyed by digest.
+// Cache is a host's plugin directory: a content store and readable links.
 type Cache struct{ Dir string }
 
-// DefaultDir is $XDG_CACHE_HOME/blairham/plugins when XDG_CACHE_HOME is set,
-// else the platform's user cache directory (~/.cache on Linux,
-// ~/Library/Caches on macOS) with blairham/plugins under it.
-func DefaultDir() (string, error) {
-	base := os.Getenv("XDG_CACHE_HOME")
+// blobs is the content store's directory under Dir.
+const blobs = "blobs"
+
+// linkDepth is how many path segments a readable link has:
+// <namespace>/<kind>/<name>/<version>/<binary>.
+const linkDepth = 5
+
+// DefaultDir is the host's plugin directory: $XDG_DATA_HOME/<host>/plugins/registry,
+// with ~/.local/share when XDG_DATA_HOME is unset, on macOS too. It is data,
+// not a cache the system may empty: a standing environment's teardown runs
+// the exact plugin that set it up, from here.
+func DefaultDir(host string) (string, error) {
+	if host == "" || filepath.Base(host) != host || strings.HasPrefix(host, ".") {
+		return "", fmt.Errorf("cache: invalid host name %q", host)
+	}
+	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
-		var err error
-		if base, err = os.UserCacheDir(); err != nil {
+		home, err := os.UserHomeDir()
+		if err != nil {
 			return "", err
 		}
+		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(base, "blairham", "plugins"), nil
+	return filepath.Join(base, host, "plugins", "registry"), nil
 }
 
 // Path is where d's content lives, whether or not it is there yet.
 func (c Cache) Path(d digest.Digest) string {
-	return filepath.Join(c.Dir, digest.Algorithm, d.Hex())
+	return filepath.Join(c.Dir, blobs, digest.Algorithm, d.Hex())
 }
 
 // Put stores everything r yields under want, and returns its path. Content
@@ -108,10 +123,15 @@ func (c Cache) Get(d digest.Digest) (string, error) {
 	return p, nil
 }
 
-// Prune removes every entry whose digest keep does not report, and returns
-// the digests it removed, sorted.
+// Prune removes every store entry and readable link whose digest keep does not
+// report, and returns the store digests it removed, sorted.
 func (c Cache) Prune(keep func(digest.Digest) bool) ([]digest.Digest, error) {
-	dir := filepath.Join(c.Dir, digest.Algorithm)
+	// Links first: a hard link keeps its content alive after the store entry
+	// goes, so the two are pruned by the same rule.
+	if err := c.pruneLinks(keep); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(c.Dir, blobs, digest.Algorithm)
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -135,4 +155,147 @@ func (c Cache) Prune(keep func(digest.Digest) bool) ([]digest.Digest, error) {
 	}
 	slices.Sort(removed)
 	return removed, nil
+}
+
+// Link makes d's content, which must be in the store, available at rel under
+// Dir and returns that path: a hard link to the store entry, or a copy where
+// the file system refuses one. rel must be a readable plugin path,
+// <namespace>/<kind>/<name>/<version>/<binary>. An existing file at rel is
+// kept only if it is the store entry or has digest d.
+func (c Cache) Link(d digest.Digest, rel string) (string, error) {
+	if !filepath.IsLocal(rel) || len(strings.Split(filepath.ToSlash(rel), "/")) != linkDepth ||
+		strings.HasPrefix(rel, blobs+string(filepath.Separator)) {
+		return "", fmt.Errorf("cache: %q is not a plugin path", rel)
+	}
+	src, err := c.Get(d)
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(c.Dir, rel)
+	if ok, err := sameContent(dst, src, d); err != nil || ok {
+		return dst, err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return "", err
+	}
+	tmp := filepath.Join(filepath.Dir(dst), ".tmp-"+filepath.Base(dst))
+	os.Remove(tmp) //nolint:errcheck,gosec // a leftover from an interrupted link, if any
+	if err := os.Link(src, tmp); err != nil {
+		if err := copyFile(src, tmp); err != nil {
+			os.Remove(tmp) //nolint:errcheck,gosec // the copy error is the one to report
+			return "", err
+		}
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp) //nolint:errcheck,gosec // the rename error is the one to report
+		return "", err
+	}
+	return dst, nil
+}
+
+// sameContent reports whether dst exists and is src (one inode) or has
+// digest d.
+func sameContent(dst, src string, d digest.Digest) (bool, error) {
+	dst1, err := os.Stat(dst)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if src1, serr := os.Stat(src); serr == nil && os.SameFile(dst1, src1) {
+		return true, nil
+	}
+	got, err := fileDigest(dst)
+	if err != nil {
+		return false, err
+	}
+	return got == d, nil
+}
+
+func fileDigest(p string) (digest.Digest, error) {
+	f, err := os.Open(p) //nolint:gosec // a path under the cache
+	if err != nil {
+		return "", err
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	return digest.FromReader(f)
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src) //nolint:gosec // a verified store entry
+	if err != nil {
+		return err
+	}
+	defer in.Close()                                                       //nolint:errcheck // read-only
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o555) //nolint:gosec // a plugin is executed
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close() //nolint:errcheck,gosec // the copy error is the one to report
+		return err
+	}
+	return out.Close()
+}
+
+// pruneLinks removes every readable link whose content keep does not report,
+// then the directories that leaves empty. Only files at link depth are
+// considered: anything else under Dir is not a link and is left alone.
+func (c Cache) pruneLinks(keep func(digest.Digest) bool) error {
+	// Every read and removal goes through a root scoped to Dir, so a
+	// directory swapped for a symlink mid-walk cannot reach outside it.
+	root, err := os.OpenRoot(c.Dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close() //nolint:errcheck // read and remove only
+	var dirs []string
+	err = fs.WalkDir(root.FS(), ".", func(rel string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		depth := len(strings.Split(rel, "/"))
+		switch {
+		case rel == ".":
+			return nil
+		case e.IsDir() && (rel == blobs || depth >= linkDepth):
+			return fs.SkipDir
+		case e.IsDir():
+			dirs = append(dirs, rel)
+			return nil
+		case depth != linkDepth || !e.Type().IsRegular():
+			return nil
+		}
+		return pruneLink(root, rel, keep)
+	})
+	if err != nil {
+		return err
+	}
+	// Deepest first, so a version's directory goes before its name's.
+	slices.Reverse(dirs)
+	for _, d := range dirs {
+		root.Remove(d) //nolint:errcheck,gosec // fails, as it should, unless empty
+	}
+	return nil
+}
+
+// pruneLink removes the link at rel unless keep reports its content.
+func pruneLink(root *os.Root, rel string, keep func(digest.Digest) bool) error {
+	f, err := root.Open(rel)
+	if err != nil {
+		return err
+	}
+	d, err := digest.FromReader(f)
+	f.Close() //nolint:errcheck,gosec // read-only
+	if err != nil {
+		return err
+	}
+	if keep(d) {
+		return nil
+	}
+	return root.Remove(rel)
 }

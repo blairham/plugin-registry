@@ -22,7 +22,8 @@ import (
 	"github.com/blairham/plugin-registry/lock"
 )
 
-// The cache is shared by every host and project on the machine, so pruning
+// A host's plugin directory is shared by every project on the machine that
+// uses the host, so pruning
 // needs to know every lock that might reference it. Each host records its
 // lock file's path beside the cache whenever it resolves; prune reads them
 // all, drops the ones that no longer exist, and keeps every blob a surviving
@@ -32,7 +33,7 @@ func (h *Host) cache() (cache.Cache, error) {
 	if h.Cache.Dir != "" {
 		return h.Cache, nil
 	}
-	dir, err := cache.DefaultDir()
+	dir, err := cache.DefaultDir(h.Name)
 	if err != nil {
 		return cache.Cache{}, err
 	}
@@ -40,7 +41,7 @@ func (h *Host) cache() (cache.Cache, error) {
 }
 
 func knownLocksPath(c cache.Cache) string {
-	return filepath.Join(filepath.Dir(c.Dir), "plugin-locks.txt")
+	return filepath.Join(c.Dir, "plugin-locks.txt")
 }
 
 // recordLock adds the project's lock to the machine's list of known locks.
