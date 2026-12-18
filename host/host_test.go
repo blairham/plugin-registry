@@ -71,9 +71,6 @@ func newFixture(t *testing.T, mirror string) *fixture {
 func (f *fixture) publish(t *testing.T, cfg artifact.Config, body string) {
 	t.Helper()
 	loc, o := f.mirror, source.Options{}
-	if plain, ok := strings.CutPrefix(loc, "http://"); ok {
-		loc, o.PlainHTTP = plain, true
-	}
 	dst, err := source.Open(t.Context(), loc, repo, o)
 	if err != nil {
 		t.Fatal(err)

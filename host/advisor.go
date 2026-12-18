@@ -34,9 +34,6 @@ func (h *Host) Index(ctx context.Context, namespace string) (*index.Document, er
 	a := address.Address{Registry: address.DefaultRegistry, Namespace: namespace, Name: index.Name}
 	loc := h.location(a)
 	o := source.Options{}
-	if plain, ok := strings.CutPrefix(loc, "http://"); ok {
-		loc, o.PlainHTTP = plain, true
-	}
 	src, err := source.Open(ctx, loc, index.Repository(namespace), o)
 	if err != nil {
 		return nil, err

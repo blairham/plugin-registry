@@ -202,9 +202,6 @@ func (h *Host) location(a address.Address) string {
 func (h *Host) open(ctx context.Context, a address.Address) (source.Source, error) {
 	loc := h.location(a)
 	o := source.Options{Token: os.Getenv("GITHUB_TOKEN")}
-	if plain, ok := strings.CutPrefix(loc, "http://"); ok {
-		loc, o.PlainHTTP = plain, true
-	}
 	return source.Open(ctx, loc, a.Repository(), o)
 }
 

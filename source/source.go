@@ -55,11 +55,15 @@ type Options struct {
 }
 
 // Open returns the repository repo at location, which is a registry host
-// ("ghcr.io", "localhost:5000") or "oci-layout://<dir>". A layout holds each
-// repository in its own subdirectory, <dir>/<repo>.
+// ("ghcr.io"), "http://<host:port>" for a plain-HTTP local registry, or
+// "oci-layout://<dir>". A layout holds each repository in its own
+// subdirectory, <dir>/<repo>.
 func Open(ctx context.Context, location, repo string, o Options) (Target, error) {
 	if dir, ok := strings.CutPrefix(location, LayoutScheme); ok {
 		return openLayout(ctx, dir, repo)
+	}
+	if plain, ok := strings.CutPrefix(location, "http://"); ok {
+		location, o.PlainHTTP = plain, true
 	}
 	return openRemote(location, repo, o)
 }

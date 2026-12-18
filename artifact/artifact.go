@@ -339,3 +339,16 @@ func store(
 	defer rc.Close() //nolint:errcheck // read-only
 	return c.Put(d, io.LimitReader(rc, fd.Size))
 }
+
+// ParsePlatform reads "<os>/<architecture>". Plugins are built for macOS and
+// Linux only.
+func ParsePlatform(s string) (Platform, error) {
+	osName, arch, ok := strings.Cut(s, "/")
+	if !ok || arch == "" || strings.Contains(arch, "/") {
+		return Platform{}, fmt.Errorf("platform %q: want <os>/<architecture>", s)
+	}
+	if osName != "darwin" && osName != "linux" {
+		return Platform{}, fmt.Errorf("platform %q: plugins are built for darwin and linux", s)
+	}
+	return Platform{OS: osName, Architecture: arch}, nil
+}
