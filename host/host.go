@@ -93,6 +93,8 @@ type Host struct {
 	Cache cache.Cache
 	// Name is the host's name as it appears in addresses: "chaos-lab".
 	Name string
+	// devFile is the dev file LoadDev read, passed on by PluginEnv.
+	devFile string
 	// Trust lists keyless trust policies for plugins.
 	// Default: DefaultTrust(Namespace).
 	Trust []Trust
@@ -104,8 +106,6 @@ type Host struct {
 	DevKeys []signature.Key
 	// Platforms the lock must cover besides this machine's.
 	Platforms []string
-	// devFile is the dev file LoadDev read, passed on by PluginEnv.
-	devFile string
 }
 
 // Platform is this machine's platform.

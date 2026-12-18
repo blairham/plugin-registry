@@ -66,12 +66,12 @@ type Resolver struct {
 	// credentials are applied.
 	Open     func(ctx context.Context, a address.Address) (source.Source, error)
 	Verifier Verifier
-	Cache    cache.Cache
 	// Advisor, when set, is the index. A version it marks yanked is never
 	// chosen, a deprecated one is chosen with a notice, and a version it knows
 	// must have the digest it records. When it is nil, or does not know a
 	// version, resolution is unchanged.
 	Advisor Advisor
+	Cache   cache.Cache
 }
 
 // Advisor is what the resolver asks the index; *index.Document is one.
@@ -85,11 +85,11 @@ var ErrIndexMismatch = errors.New("digest differs from the plugin index")
 
 // Change is one pin that Ensure or Update added or moved.
 type Change struct {
-	Address       string
-	From, To      string // From is empty for a new pin
-	SignerChanged bool
+	Address  string
+	From, To string // From is empty for a new pin
 	// Notice is the index's deprecation message for the new version, if any.
-	Notice string
+	Notice        string
+	SignerChanged bool
 }
 
 func (c Change) String() string {
