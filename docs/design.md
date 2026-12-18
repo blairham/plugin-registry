@@ -247,7 +247,7 @@ At run time, in this order:
 1. **A dev override** (see *Developer mode*). Every run that uses one says so, on stderr, by address
    and path.
 2. **The lock:** the binary at the locked digest, from the cache.
-3. **`PATH`,** only for a plugin that is neither required nor locked. That is today's behaviour, so
+3. **`PATH`,** only for a plugin that is neither required nor locked. That is today's behavior, so
    no existing setup breaks when this lands. Once a project has a lock, a plugin found on `PATH`
    that the lock does not name is a warning.
 
@@ -454,9 +454,10 @@ chaos-lab dev unlink chaos-lab/provider/kind-compose
   module's `.go` files, `go.mod` and `go.sum`, and keeps builds in a dev cache keyed by that hash. So
   editing a file and re-running the scenario picks the change up, and running again without an edit
   costs nothing.
-- Overrides live in the **user's** host config (`$XDG_CONFIG_HOME/chaos-lab/config.yaml`,
-  `$XDG_CONFIG_HOME/kind-compose/config.yaml`), never in a project file, so they cannot be committed
-  by accident. `<HOST>_DEV_OVERRIDES` (a path to such a file) sets them for one shell.
+- Overrides live in the **user's** dev file (`$XDG_CONFIG_HOME/chaos-lab/dev.yaml`,
+  `$XDG_CONFIG_HOME/kind-compose/dev.yaml`), never in a project file, so they cannot be committed
+  by accident. The shared module owns that file, so `dev link` can rewrite it without knowing the
+  host's own config format. `<HOST>_DEV_OVERRIDES` (a path to such a file) sets them for one shell.
 - **Overrides reach nested hosts.** chaos-lab runs kind-compose-provider, which runs kind-compose,
   which runs kind-aws. kind-compose reads its own user config, so a kind-aws override applies inside
   a chaos-lab run with no flag passed down the chain. A host also passes its override file to the
@@ -483,15 +484,17 @@ chaos-lab dev unlink chaos-lab/provider/kind-compose
 To exercise packaging, signing and resolution end to end:
 
 ```sh
-plugin-registry publish --to oci-layout:$HOME/.local/share/blairham/dev-registry --dev-key
-chaos-lab init --mirror ghcr.io/blairham=oci-layout:$HOME/.local/share/blairham/dev-registry
+plugin-registry dev keygen
+chaos-lab dev trust blairham ~/.config/blairham/dev-key.pub.pem
+plugin-registry publish -to oci-layout://$HOME/.local/share/blairham/dev-registry -dev-key ...
+chaos-lab init   # with a mirror: ghcr.io/blairham=oci-layout://$HOME/.local/share/blairham/dev-registry
 ```
 
-- `publish --to oci-layout:` writes the artifact exactly as a release would, to a directory instead of
-  GHCR.
-- `--dev-key` signs with a local key that `plugin-registry dev keygen` creates. A host trusts that key
-  only when the user's config lists it under `trust:`, and only for artifacts read from a local
-  layout. It is never trusted for anything fetched from a registry.
+- `publish -to oci-layout://` writes the artifact exactly as a release would, to a directory instead
+  of GHCR.
+- `-dev-key` signs with the local key that `plugin-registry dev keygen` creates. A host trusts that
+  key only when the user's dev file lists it (`<host> dev trust`), and only for artifacts read from
+  a local layout. It is never trusted for anything fetched from a registry.
 - Pointing a host's mirror at the directory resolves through the full path: index, digests,
   signature, platforms, lock. Nothing is pushed.
 
@@ -499,7 +502,7 @@ chaos-lab init --mirror ghcr.io/blairham=oci-layout:$HOME/.local/share/blairham/
 
 A change that spans a host and a plugin, such as a new field in chaos-lab's provider contract, uses a
 `go.work` file listing both checkouts, so the plugin builds against the local host module. The `dev
-link` build runs inside the module directory and honours a `go.work` it finds there.
+link` build runs inside the module directory and honors a `go.work` it finds there.
 
 ## Reproducibility and lifecycle
 
@@ -558,7 +561,7 @@ from the cache. If the cache no longer has it, `down` fails and names the versio
   Users see the `init` check's message instead of a failure mid-run.
 - **`minHostVersion`** turns "this plugin needs a newer host" into one sentence naming the upgrade. A
   development build of a host is never blocked by it.
-- **Proxies.** Every fetch honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
+- **Proxies.** Every fetch honors `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
 
 ## Distribution
 

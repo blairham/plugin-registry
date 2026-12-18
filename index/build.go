@@ -1,0 +1,138 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package index
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/blairham/plugin-registry/address"
+	"github.com/blairham/plugin-registry/artifact"
+	"github.com/blairham/plugin-registry/source"
+	"github.com/blairham/plugin-registry/version"
+)
+
+// ErrMovedTag reports a version whose digest differs from the one a previous
+// index recorded: somebody re-pushed a published version.
+var ErrMovedTag = errors.New("published version changed")
+
+// Catalog is the hand-kept part of the index, a YAML file beside the workflow
+// that builds it: which plugins exist, what they are, and which versions are
+// yanked or deprecated, with the reason.
+type Catalog struct {
+	Plugins map[string]Entry `yaml:"plugins"`
+}
+
+// Entry is one plugin in the catalog, keyed by "<host>/<kind>/<name>".
+type Entry struct {
+	Yanked      map[string]string `yaml:"yanked,omitempty"`
+	Deprecated  map[string]string `yaml:"deprecated,omitempty"`
+	Description string            `yaml:"description"`
+	Source      string            `yaml:"source"`
+}
+
+// ParseCatalog reads a catalog, refusing unknown fields and bad keys.
+func ParseCatalog(b []byte) (*Catalog, error) {
+	var c Catalog
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("catalog: %w", err)
+	}
+	for k, e := range c.Plugins {
+		if _, err := address.Parse("x/"+k, address.Defaults{}); err != nil {
+			return nil, fmt.Errorf("catalog key %q: %w", k, err)
+		}
+		for _, m := range []map[string]string{e.Yanked, e.Deprecated} {
+			for v, why := range m {
+				if _, err := version.Parse(v); err != nil {
+					return nil, fmt.Errorf("catalog %s: %w", k, err)
+				}
+				if why == "" {
+					return nil, fmt.Errorf("catalog %s %s: a yank or deprecation needs a reason", k, v)
+				}
+			}
+		}
+	}
+	return &c, nil
+}
+
+// Build reads every catalog plugin's published versions from the registry
+// and returns the new index. prev, the index being replaced, may be nil; a
+// version prev records with a different digest fails the build, so the index
+// never quietly follows a re-pushed tag.
+func Build(
+	ctx context.Context,
+	namespace string,
+	c *Catalog,
+	open func(context.Context, address.Address) (source.Source, error),
+	prev *Document,
+	now time.Time,
+) (*Document, error) {
+	d := &Document{Generated: now.UTC(), Plugins: map[string]Plugin{}}
+	for _, k := range slices.Sorted(maps.Keys(c.Plugins)) {
+		a, err := address.Parse(namespace+"/"+k, address.Defaults{})
+		if err != nil {
+			return nil, err
+		}
+		src, err := open(ctx, a)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", k, err)
+		}
+		p, err := buildPlugin(ctx, a, src, c.Plugins[k], prev)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", k, err)
+		}
+		d.Plugins[k] = p
+	}
+	if err := d.Validate(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func buildPlugin(ctx context.Context, a address.Address, src source.Source, e Entry, prev *Document) (Plugin, error) {
+	tags, err := source.Tags(ctx, src)
+	if err != nil {
+		return Plugin{}, fmt.Errorf("listing versions: %w", err)
+	}
+	p := Plugin{Description: e.Description, Source: e.Source, Versions: map[string]Release{}}
+	for _, t := range tags {
+		v, perr := version.Parse(t)
+		if perr != nil {
+			continue // not a version tag: an attachment or something else
+		}
+		idx, ierr := artifact.Inspect(ctx, src, t)
+		if ierr != nil {
+			return Plugin{}, fmt.Errorf("%s: %w", t, ierr)
+		}
+		if old, ok := prev.Release(a, v); ok && old.Digest != idx.Digest {
+			return Plugin{}, fmt.Errorf("%w: %s was %s and is now %s", ErrMovedTag, t, old.Digest, idx.Digest)
+		}
+		p.Versions[t] = Release{
+			Digest:     idx.Digest,
+			Platforms:  slices.Sorted(maps.Keys(idx.Platforms)),
+			Yanked:     e.Yanked[t],
+			Deprecated: e.Deprecated[t],
+		}
+	}
+	// A version prev knew that the registry no longer lists stays: the digest
+	// is still what that version was, and a lock may pin it.
+	if prev != nil {
+		for v, r := range prev.Plugins[Key(a)].Versions {
+			if _, still := p.Versions[v]; !still {
+				r.Yanked, r.Deprecated = e.Yanked[v], e.Deprecated[v]
+				p.Versions[v] = r
+			}
+		}
+	}
+	return p, nil
+}
