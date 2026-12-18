@@ -30,6 +30,7 @@ being built.
 | `artifact` | Publish, inspect and install plugin artifacts; every blob goes through the cache |
 | `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries |
 | `signature` | Sigstore bundles: attach by the `sha256-<hex>` tag schema, verify keyless (policy) or by key (dev mode) |
+| `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, mirrors, trust, compatibility |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |
 
 `PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCRAnonymous ./source` reads a public package from
