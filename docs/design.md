@@ -286,7 +286,7 @@ plugins:
       linux/amd64:  sha256:c0e2…
     signer:
       issuer: https://token.actions.githubusercontent.com
-      identity: https://github.com/blairham/kind-compose-provider/.github/workflows/release.yml@refs/tags/v0.7.0
+      identity: https://github.com/blairham/kind-compose-provider/.github/workflows/publish-plugin.yml@refs/tags/v0.7.0
 ```
 
 - One lock per host per project, in the same format. chaos-lab writes only `chaos-lab.lock`, and
@@ -343,7 +343,7 @@ every run.
 trust:
   - namespace: blairham
     issuer: https://token.actions.githubusercontent.com
-    identity: ^https://github\.com/blairham/[^/]+/\.github/workflows/release\.yml@refs/tags/v
+    identity: ^https://github\.com/blairham/[^/]+/\.github/workflows/publish-plugin\.yml@refs/tags/v
 ```
 
 The default trust is the host's own namespace. A plugin from any other namespace must be trusted
@@ -586,18 +586,25 @@ a host uses `GITHUB_TOKEN` for registry requests when it is set, so CI pulls are
 
 ### Publishing
 
-Each plugin's existing GoReleaser release builds the binaries. A release step then:
+Each plugin's existing release (release-please, then GoReleaser) builds the binaries and attaches
+them to the GitHub release. A separate workflow in the plugin's repository, `publish-plugin.yml`,
+then publishes them as a plugin. It runs on the release's `published` event, so it runs **at the
+tag**: its OIDC identity, and so the certificate's subject, ends in `@refs/tags/v<version>`, which
+is what a host requires. (The release itself runs from release-please's push to `main`, so a
+signature made there would carry `@refs/heads/main` and no host would accept it.) It:
 
-1. assembles the image index from the per-platform binaries, with the config described above;
-2. refuses if the version's tag already exists;
-3. pushes the index to GHCR with the workflow token;
-4. signs it with cosign and attaches the bundle;
-5. triggers the index rebuild.
+1. waits for the release's archives and `checksums.txt`, and checks them against it;
+2. runs `plugin-registry publish`, which assembles the image index from the per-platform binaries,
+   refuses if the version already exists with other content, pushes it with the workflow token,
+   signs it keyless and attaches the bundle;
+3. triggers the index rebuild, with the release GitHub App's token. The index workflow's schedule
+   is the backstop when the trigger fails.
 
-The shared module provides this as a command (`plugin-registry publish`), so every repository
-publishes the same way. A new GHCR package starts private, and is made public once, by hand, in the
-package's settings page when the first version is published. The REST API cannot change a package's
-visibility (measured: its package endpoints are read, delete and restore only).
+The shared module provides the command, so every repository publishes the same way. A new GHCR
+package starts private, and is made public once, by hand, in the package's settings page when the
+first version is published. The REST API cannot change a package's visibility (measured: its
+package endpoints are read, delete and restore only). Until then, and before the first publish,
+GHCR answers the package with 403, and the index build skips it with a warning.
 
 ## Migration
 

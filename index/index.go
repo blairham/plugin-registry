@@ -60,6 +60,9 @@ type Document struct {
 	Generated time.Time `json:"generated"`
 	// Plugins is keyed by "<host>/<kind>/<name>": the index is per namespace.
 	Plugins map[string]Plugin `json:"plugins"`
+	// Skipped lists the catalog plugins Build could not read, and why. It is
+	// a report on the build, not part of the index.
+	Skipped []string `json:"-"`
 }
 
 // Plugin is one plugin's entry.

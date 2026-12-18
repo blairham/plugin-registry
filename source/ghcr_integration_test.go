@@ -4,6 +4,7 @@
 package source_test
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -49,5 +50,21 @@ func TestGHCRAnonymous(t *testing.T) {
 	}
 	if _, err := source.Resolve(ctx, s, "0.0.0-does-not-exist"); err == nil {
 		t.Fatal("a missing tag resolved")
+	}
+}
+
+// TestGHCRUnreadable: GHCR answers a package that does not exist with 403,
+// the same as a private one; Tags reports both as ErrUnreadable.
+func TestGHCRUnreadable(t *testing.T) {
+	if os.Getenv("PLUGIN_REGISTRY_IT_GHCR") != "1" {
+		t.Skip("set PLUGIN_REGISTRY_IT_GHCR=1 to read from ghcr.io")
+	}
+	t.Setenv("GITHUB_TOKEN", "")
+	s, err := source.Open(t.Context(), "ghcr.io", "blairham/plugin-registry-it/does-not-exist", source.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = source.Tags(t.Context(), s); !errors.Is(err, source.ErrUnreadable) {
+		t.Fatalf("Tags(missing package) = %v; want ErrUnreadable", err)
 	}
 }

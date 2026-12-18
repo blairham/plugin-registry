@@ -105,6 +105,11 @@ func (c *indexBuildCommand) build(ctx context.Context, o indexBuildOptions) erro
 	if err != nil {
 		return err
 	}
+	for _, s := range d.Skipped {
+		// The ::warning:: form is an annotation in GitHub Actions and plain
+		// text anywhere else.
+		c.ui.Warn("::warning::not indexed: " + s)
+	}
 	if !o.Push {
 		doc, merr := d.Marshal()
 		if merr != nil {
@@ -161,8 +166,15 @@ func (c *indexBuildCommand) previous(
 		_, verr := v.VerifyRef(ctx, src, o.Namespace, index.Ref, d)
 		return verr
 	})
-	if errors.Is(err, source.ErrNotFound) {
+	switch {
+	case errors.Is(err, source.ErrNotFound):
 		return nil, nil //nolint:nilnil // no index yet is not an error
+	case errors.Is(err, source.ErrUnreadable):
+		// GHCR says the same for "no such package" as for "not yours to
+		// read"; the workflow's own token reads its own package, so here it
+		// means there is no index yet.
+		c.ui.Warn("::warning::no previous index to check digests against: " + err.Error())
+		return nil, nil //nolint:nilnil // see above
 	}
 	return d, err
 }

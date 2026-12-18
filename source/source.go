@@ -23,6 +23,7 @@ import (
 	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
+	"oras.land/oras-go/v2/registry/remote/errcode"
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
 
@@ -104,6 +105,11 @@ func openRemote(host, repo string, o Options) (Target, error) {
 	return r, nil
 }
 
+// ErrUnreadable reports a repository the source will not list: it does not
+// exist, or it is not public. GHCR answers both with 403, so they cannot be
+// told apart from outside.
+var ErrUnreadable = errors.New("repository not found, or not public")
+
 // Tags lists every tag in s.
 func Tags(ctx context.Context, s registry.TagLister) ([]string, error) {
 	var out []string
@@ -111,24 +117,41 @@ func Tags(ctx context.Context, s registry.TagLister) ([]string, error) {
 		out = append(out, t...)
 		return nil
 	})
+	var resp *errcode.ErrorResponse
+	if isNotFound(err) || isDenied(err) || (errors.As(err, &resp) && resp.StatusCode == http.StatusNotFound) {
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
+	}
 	return out, err
 }
 
 // ErrNotFound reports a tag or digest the source does not have.
 var ErrNotFound = errors.New("not found in source")
 
-// Resolve is s.Resolve with a not-found error callers can test for.
+// Resolve is s.Resolve with errors callers can test for: ErrNotFound for a
+// tag or digest the repository lacks, ErrUnreadable for a repository the
+// registry will not show.
 func Resolve(ctx context.Context, s Source, ref string) (ocispec.Descriptor, error) {
 	d, err := s.Resolve(ctx, ref)
-	if err != nil {
-		if isNotFound(err) {
-			return ocispec.Descriptor{}, fmt.Errorf("%w: %s: %w", ErrNotFound, ref, err)
-		}
-		return ocispec.Descriptor{}, err
+	switch {
+	case err == nil:
+		return d, nil
+	case isDenied(err):
+		return ocispec.Descriptor{}, fmt.Errorf("%w: %s: %w", ErrUnreadable, ref, err)
+	case isNotFound(err):
+		return ocispec.Descriptor{}, fmt.Errorf("%w: %s: %w", ErrNotFound, ref, err)
 	}
-	return d, nil
+	return ocispec.Descriptor{}, err
 }
 
 func isNotFound(err error) bool {
 	return errors.Is(err, errdef.ErrNotFound) || errors.Is(err, os.ErrNotExist)
+}
+
+// isDenied reports a registry refusing the repository itself: GHCR answers a
+// package that does not exist, or is private, with 403 when the token is
+// requested.
+func isDenied(err error) bool {
+	var resp *errcode.ErrorResponse
+	return errors.As(err, &resp) &&
+		(resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden)
 }

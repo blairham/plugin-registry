@@ -53,12 +53,13 @@ type Trust struct {
 	Identity  string `yaml:"identity"`
 }
 
-// DefaultTrust trusts the release workflows of the namespace's own repositories.
+// DefaultTrust trusts the plugin publishing workflow (publish-plugin.yml) of
+// the namespace's own repositories, run on a release tag.
 func DefaultTrust(namespace string) Trust {
 	return Trust{
 		Namespace: namespace,
 		Issuer:    GitHubActionsIssuer,
-		Identity:  `^https://github\.com/` + namespace + `/[^/]+/\.github/workflows/release\.yml@refs/tags/v`,
+		Identity:  `^https://github\.com/` + namespace + `/[^/]+/\.github/workflows/publish-plugin\.yml@refs/tags/v`,
 	}
 }
 

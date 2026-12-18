@@ -6,10 +6,13 @@ package index_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"oras.land/oras-go/v2/content"
+	"oras.land/oras-go/v2/registry/remote/errcode"
 
 	"github.com/blairham/plugin-registry/address"
 	"github.com/blairham/plugin-registry/artifact"
@@ -168,5 +171,54 @@ func TestParseCatalogRefusals(t *testing.T) {
 		if _, err := index.ParseCatalog([]byte(y)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// denied is a source whose repository listing is refused, as GHCR refuses a
+// package that is missing or private.
+type denied struct{ source.Source }
+
+func (denied) Tags(context.Context, string, func([]string) error) error {
+	return &errcode.ErrorResponse{StatusCode: http.StatusForbidden}
+}
+
+func TestBuildSkipsUnreadablePlugins(t *testing.T) {
+	r := registry{dir: t.TempDir()}
+	r.publish(t, "kind-compose", "0.7.0", "kind-compose")
+	r.publish(t, "k3s", "0.1.0", "k3s")
+	prev, err := build(t, r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// k3s becomes unreadable: the build goes on, keeps what prev knew of it,
+	// and reports it.
+	c, err := index.ParseCatalog([]byte(catalogYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context, a address.Address) (source.Source, error) {
+		s, oerr := r.open(ctx, a)
+		if a.Name == "k3s" {
+			return denied{s}, oerr
+		}
+		return s, oerr
+	}
+	d, err := index.Build(t.Context(), "acme", c, open, prev, time.Now())
+	if err != nil {
+		t.Fatalf("Build with an unreadable plugin: %v", err)
+	}
+	if len(d.Skipped) != 1 || !strings.Contains(d.Skipped[0], "chaos-lab/provider/k3s") {
+		t.Fatalf("Skipped = %q", d.Skipped)
+	}
+	if _, ok := d.Plugins["chaos-lab/provider/k3s"].Versions["0.1.0"]; !ok {
+		t.Fatal("the previous index's k3s entry was dropped")
+	}
+	if len(d.Plugins["chaos-lab/provider/kind-compose"].Versions) != 1 {
+		t.Fatal("the readable plugin was not indexed")
+	}
+	// With no previous index, the unreadable plugin is simply absent.
+	if d, err = index.Build(t.Context(), "acme", c, open, nil, time.Now()); err != nil || len(d.Plugins) != 1 {
+		t.Fatalf("Build with no previous index: %d plugins, %v", len(d.Plugins), err)
 	}
 }

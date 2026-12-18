@@ -1,0 +1,48 @@
+name: Index
+
+# Rebuilds the plugin index, ghcr.io/blairham/registry-index:latest, and signs
+# it keyless. Hosts verify that signature against this workflow on main
+# (host.IndexTrust), so the index must only ever be pushed from here.
+#
+# A plugin's publish-plugin.yml triggers it (repository_dispatch) after each
+# release; the schedule is the backstop for a trigger that failed, and a push
+# that changes catalog.yaml (a yank, a deprecation, a new plugin) rebuilds it
+# at once. A version whose digest changed since the last index fails the
+# build: somebody re-pushed a published version.
+on:
+  push:
+    branches: [main]
+    paths: [catalog.yaml]
+  repository_dispatch:
+    types: [plugin-released]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    name: Build, push and sign the index
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push registry-index
+      id-token: write # keyless signing, as this workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build, push and sign
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: go run ./cmd/plugin-registry index build -namespace=blairham -catalog=catalog.yaml -push
