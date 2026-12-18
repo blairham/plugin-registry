@@ -16,6 +16,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -170,13 +171,9 @@ func (h *Host) requirements() ([]resolve.Requirement, error) {
 
 // Resolver returns the resolver this host's settings describe.
 func (h *Host) Resolver() (*resolve.Resolver, error) {
-	c := h.Cache
-	if c.Dir == "" {
-		dir, err := cache.DefaultDir()
-		if err != nil {
-			return nil, err
-		}
-		c = cache.Cache{Dir: dir}
+	c, err := h.cache()
+	if err != nil {
+		return nil, err
 	}
 	tr, err := h.trustedRoot()
 	if err != nil {
@@ -345,7 +342,7 @@ func (h *Host) Plugin(ctx context.Context, addr string) (string, error) {
 	if err := h.compatible(a, got.Config); err != nil {
 		return "", err
 	}
-	return got.Path, nil
+	return h.link(a, l.Plugins[a.String()].Version, got)
 }
 
 func (h *Host) required(a address.Address) bool {
@@ -413,6 +410,20 @@ func (h *Host) InstallAll(ctx context.Context) (int, error) {
 		if cerr := h.compatible(a, got.Config); cerr != nil {
 			return 0, cerr
 		}
+		if _, lerr := h.link(a, l.Plugins[k].Version, got); lerr != nil {
+			return 0, fmt.Errorf("%s: %w", k, lerr)
+		}
 	}
 	return len(l.Plugins), nil
+}
+
+// link makes an installed plugin runnable at its readable path in the host's
+// plugin directory, <namespace>/<kind>/<name>/<version>/<name>-<kind>, so a
+// process list or an error names the plugin rather than its digest.
+func (h *Host) link(a address.Address, ver string, got artifact.Installed) (string, error) {
+	c, err := h.cache()
+	if err != nil {
+		return "", err
+	}
+	return c.Link(got.Digest, filepath.Join(a.Namespace, a.Kind, a.Name, ver, a.Name+"-"+a.Kind))
 }

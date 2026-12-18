@@ -25,7 +25,7 @@ being built.
 | `version` | `X.Y.Z` versions, constraints, and choosing a version |
 | `digest` | `sha256:<hex>` digests and streaming verification |
 | `lock` | The lock file: format, validation, frozen mode, atomic locked writes |
-| `cache` | The digest-keyed plugin cache |
+| `cache` | A host's plugin directory (`$XDG_DATA_HOME/<host>/plugins/registry`): blobs by digest, and each plugin linked at `<namespace>/<kind>/<name>/<version>/<name>-<kind>` |
 | `source` | Where artifacts are read from: a registry (anonymous by default) or an OCI layout on disk |
 | `artifact` | Publish, inspect and install plugin artifacts; every blob goes through the cache |
 | `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries |

@@ -228,6 +228,8 @@ func Inspect(ctx context.Context, src source.Source, ref string) (Index, error) 
 
 // Installed is a plugin binary ready to run.
 type Installed struct {
+	// Path is the binary in the cache's content store; Digest is its digest.
+	Digest digest.Digest
 	Path   string
 	Config Config
 }
@@ -269,7 +271,7 @@ func Install(ctx context.Context, src source.Source, c cache.Cache, m digest.Dig
 	if err != nil {
 		return Installed{}, fmt.Errorf("binary: %w", err)
 	}
-	return Installed{Path: path, Config: cfg}, nil
+	return Installed{Path: path, Digest: digest.Digest(layer.Digest), Config: cfg}, nil
 }
 
 // blob returns d's bytes, from the cache or else from src (storing them).

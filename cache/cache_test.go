@@ -4,7 +4,9 @@
 package cache_test
 
 import (
+	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,11 +97,107 @@ func TestPrune(t *testing.T) {
 	}
 }
 
-func TestDefaultDirHonoursXDG(t *testing.T) {
+func TestDefaultDirIsPerHostData(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", dir)
-	got, err := cache.DefaultDir()
-	if err != nil || got != filepath.Join(dir, "blairham", "plugins") {
+	t.Setenv("XDG_DATA_HOME", dir)
+	got, err := cache.DefaultDir("chaos-lab")
+	if err != nil || got != filepath.Join(dir, "chaos-lab", "plugins", "registry") {
 		t.Fatalf("DefaultDir = %q, %v", got, err)
+	}
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", home)
+	got, err = cache.DefaultDir("kind-compose")
+	if err != nil || got != filepath.Join(home, ".local", "share", "kind-compose", "plugins", "registry") {
+		t.Fatalf("DefaultDir without XDG_DATA_HOME = %q, %v", got, err)
+	}
+	for _, bad := range []string{"", "..", "a/b", ".hidden"} {
+		if _, err := cache.DefaultDir(bad); err == nil {
+			t.Errorf("DefaultDir(%q) accepted", bad)
+		}
+	}
+}
+
+// TestLinkNamesThePlugin: a stored binary is linked at its readable path, the
+// link is reused, a tampered link is replaced, and a path that is not a
+// plugin path is refused.
+func TestLinkNamesThePlugin(t *testing.T) {
+	c := cache.Cache{Dir: t.TempDir()}
+	data := []byte("the plugin")
+	d := digest.FromBytes(data)
+	if _, err := c.Put(d, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join("blairham", "provider", "k3s", "0.1.0", "k3s-provider")
+	p, err := c.Link(d, rel)
+	if err != nil || p != filepath.Join(c.Dir, rel) {
+		t.Fatalf("Link = %q, %v", p, err)
+	}
+	if got, _ := os.ReadFile(p); !bytes.Equal(got, data) {
+		t.Fatalf("linked content %q", got)
+	}
+	if p2, lerr := c.Link(d, rel); lerr != nil || p2 != p {
+		t.Fatalf("second Link = %q, %v", p2, lerr)
+	}
+
+	// Something else at the path is replaced, not run.
+	if err = os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(p, []byte("tampered"), 0o700); err != nil { //nolint:gosec // a test binary
+		t.Fatal(err)
+	}
+	if _, err = c.Link(d, rel); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); !bytes.Equal(got, data) {
+		t.Fatalf("a tampered link was kept: %q", got)
+	}
+
+	for _, bad := range []string{"k3s-provider", "../x/a/b/c/d", filepath.Join("blobs", "a", "b", "c", "d")} {
+		if _, err := c.Link(d, bad); err == nil {
+			t.Errorf("Link(%q) accepted", bad)
+		}
+	}
+	if _, err := c.Link(digest.FromBytes([]byte("absent")), rel); !errors.Is(err, cache.ErrNotFound) {
+		t.Errorf("Link of an absent digest: %v", err)
+	}
+}
+
+// TestPruneRemovesLinks: a pruned digest loses its readable link too, and
+// the empty directories go with it; a kept one and files that are not links
+// stay.
+func TestPruneRemovesLinks(t *testing.T) {
+	c := cache.Cache{Dir: t.TempDir()}
+	put := func(s, rel string) (digest.Digest, string) {
+		d := digest.FromBytes([]byte(s))
+		if _, err := c.Put(d, bytes.NewReader([]byte(s))); err != nil {
+			t.Fatal(err)
+		}
+		p, err := c.Link(d, rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, p
+	}
+	keep, kept := put("keep", filepath.Join("acme", "provider", "a", "1.0.0", "a-provider"))
+	_, dropped := put("drop", filepath.Join("acme", "provider", "b", "1.0.0", "b-provider"))
+	other := filepath.Join(c.Dir, "plugin-locks.txt")
+	if err := os.WriteFile(other, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Prune(func(d digest.Digest) bool { return d == keep }); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{kept, other} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s was pruned: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(dropped); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the dropped link survived: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(c.Dir, "acme", "provider", "b")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the dropped plugin's directory survived: %v", err)
 	}
 }

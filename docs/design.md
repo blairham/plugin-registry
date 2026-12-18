@@ -247,7 +247,7 @@ At run time, in this order:
 
 1. **A dev override** (see *Developer mode*). Every run that uses one says so, on stderr, by address
    and path.
-2. **The lock:** the binary at the locked digest, from the cache.
+2. **The lock:** the binary at the locked digest, from the host's plugin directory.
 3. **`PATH`,** only for a plugin that is neither required nor locked. That is today's behavior, so
    no existing setup breaks when this lands. Once a project has a lock, a plugin found on `PATH`
    that the lock does not name is a warning.
@@ -298,18 +298,33 @@ plugins:
   because a different publisher is a different thing even at the same version.
 - `update` prunes entries that nothing requires.
 
-## The cache
+## The plugin directory
 
-`$XDG_CACHE_HOME/blairham/plugins/` (by default `~/.cache/blairham/plugins/` on Linux and
-`~/Library/Caches/blairham/plugins/` on macOS, from `os.UserCacheDir`), keyed by digest and shared by
-both hosts.
+Each host keeps its own: `$XDG_DATA_HOME/<host>/plugins/registry/`, by default
+`~/.local/share/chaos-lab/plugins/registry/` and `~/.local/share/kind-compose/plugins/registry/`, on
+macOS too. No plugin belongs to two hosts (its address names its host), so sharing one directory
+saved nothing. It is data, not a cache: macOS and cleanup tools empty `~/Library/Caches` freely, and
+`down` must run the exact plugin that set an environment up (see *Teardown uses the version that set
+up*). chaos-lab's own plugin dir is `~/.local/share/chaos-lab/plugins/`; registry downloads live in
+the `registry/` subtree of it, which its scan for `*-scenario` and `*-extension` files never reads.
 
+```
+registry/
+  blobs/sha256/<hex>                               content, by digest
+  blairham/provider/k3s/0.1.0/k3s-provider         what runs: a hard link to its blob
+  dev-builds/<source hash>/<name>-<kind>           dev overrides built from a Go module
+  plugin-locks.txt                                 every lock on the machine that uses this host
+```
+
+- A plugin runs from its readable path, so a process list, an error or `providers path` names it
+  rather than its digest. The link is a hard link to the blob (a copy where the file system refuses
+  one), and is replaced if its content is not the blob's.
 - An entry is written to a temporary name, checked against its digest, and renamed into place, so a
   half-written entry is never visible.
-- The digest is checked again before a cached binary is executed.
+- The digest is checked again before a binary is executed.
 - Entries are read-only (mode `0555`, directory `0700`).
-- `cache prune` removes entries that no lock on the machine references. A host records each lock it
-  writes in `$XDG_STATE_HOME/blairham/locks`, so prune knows which locks exist.
+- `cache prune` removes blobs and links that no lock on the machine references. A host records each
+  lock it writes in `plugin-locks.txt`, so prune knows which locks exist.
 
 ## Mirrors
 
@@ -519,13 +534,15 @@ the normal install.
 
 ### CI
 
-CI caches the plugin cache directory, keyed on the hash of the lock files, so a frozen run does not
+CI caches each host's plugin directory, keyed on the hash of the lock files, so a frozen run does not
 download every plugin on every run:
 
 ```yaml
 - uses: actions/cache@v4
   with:
-    path: ~/.cache/blairham/plugins
+    path: |
+      ~/.local/share/chaos-lab/plugins/registry
+      ~/.local/share/kind-compose/plugins/registry
     key: plugins-${{ runner.os }}-${{ hashFiles('**/chaos-lab.lock', '**/kind-compose.lock') }}
 ```
 
@@ -545,7 +562,7 @@ kind-aws records, in the cluster's own state, which version owns each cluster-wi
 
 An `update` between `up` and `down` would otherwise have one version tear down what another created.
 The environment's state records the digest of the plugin that created it. `down` runs that digest
-from the cache. If the cache no longer has it, `down` fails and names the version to fetch.
+from the plugin directory. If it no longer has it, `down` fails and names the version to fetch.
 `cache prune` keeps any digest that a standing environment on this machine still records.
 
 ## Compatibility
