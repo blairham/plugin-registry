@@ -29,6 +29,7 @@ being built.
 | `source` | Where artifacts are read from: a registry (anonymous by default) or an OCI layout on disk |
 | `artifact` | Publish, inspect and install plugin artifacts; every blob goes through the cache |
 | `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries |
+| `index` | The advisory index: catalog, build (refuses a re-pushed version), push, signed fetch; yanks, deprecations, search |
 | `signature` | Sigstore bundles: attach by the `sha256-<hex>` tag schema, verify keyless (policy) or by key (dev mode) |
 | `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, mirrors, trust, compatibility |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |

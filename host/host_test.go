@@ -5,6 +5,7 @@ package host_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http/httptest"
 	"os"
@@ -12,13 +13,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
 
+	"github.com/blairham/plugin-registry/address"
 	"github.com/blairham/plugin-registry/artifact"
 	"github.com/blairham/plugin-registry/cache"
 	"github.com/blairham/plugin-registry/host"
+	"github.com/blairham/plugin-registry/index"
 	"github.com/blairham/plugin-registry/lock"
 	"github.com/blairham/plugin-registry/signature"
 	"github.com/blairham/plugin-registry/source"
@@ -83,19 +88,25 @@ func (f *fixture) publish(t *testing.T, cfg artifact.Config, body string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.attach(t, dst, d)
+}
+
+// attach signs d with the dev key and attaches the bundle.
+func (f *fixture) attach(t *testing.T, dst source.Target, d ocispec.Descriptor) {
+	t.Helper()
 	kp, err := signature.LoadKeypair(f.private)
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx, err := content.FetchAll(t.Context(), dst, d)
+	b, err := content.FetchAll(t.Context(), dst, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := signature.SignBundle(t.Context(), kp, idx)
+	bundle, err := signature.SignBundle(t.Context(), kp, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = signature.Attach(t.Context(), dst, d, b); err != nil {
+	if err = signature.Attach(t.Context(), dst, d, bundle); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -268,5 +279,60 @@ func TestDevOverrideBuildsAGoModule(t *testing.T) {
 		"two",
 	) { //nolint:gosec // the built fixture
 		t.Fatalf("rebuilt binary printed %q", out)
+	}
+}
+
+// TestIndexYanksAndWarns publishes a dev-signed index to the mirror: a yanked
+// version is skipped by resolution, and a lock that already pins it hears
+// about it.
+func TestIndexYanksAndWarns(t *testing.T) {
+	f := newFixture(t, layoutMirror(t))
+	f.publish(t, provider(2), "0.7.0")
+	if _, err := f.h.Plugin(t.Context(), short); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.stderr.String(), "plugin index for acme unavailable") {
+		t.Fatalf("a missing index was not reported: %q", f.stderr)
+	}
+
+	// Now index it, yanking 0.7.0.
+	dir := strings.TrimPrefix(f.mirror, source.LayoutScheme)
+	c, err := index.ParseCatalog(
+		[]byte(
+			"plugins:\n  chaos-lab/provider/kind-compose:\n    description: x\n    source: x\n    yanked:\n      0.7.0: broken\n",
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context, a address.Address) (source.Source, error) {
+		return source.Open(ctx, f.mirror, a.Repository(), source.Options{})
+	}
+	doc, err := index.Build(t.Context(), "acme", c, open, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := source.Open(t.Context(), source.LayoutScheme+dir, index.Repository("acme"), source.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := index.Push(t.Context(), dst, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.attach(t, dst, m)
+
+	warn, err := f.h.YankedPins(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], "0.7.0 is yanked: broken") {
+		t.Fatalf("YankedPins = %q", warn)
+	}
+
+	// A fresh project cannot resolve the yanked version.
+	f.h.LockPath = filepath.Join(t.TempDir(), "chaos-lab.lock")
+	if _, err = f.h.Plugin(t.Context(), short); err == nil || !strings.Contains(err.Error(), "yanked: broken") {
+		t.Fatalf("Plugin with only a yanked version = %v", err)
 	}
 }

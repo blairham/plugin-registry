@@ -19,10 +19,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sigstore/sigstore-go/pkg/root"
+
 	"github.com/blairham/plugin-registry/address"
 	"github.com/blairham/plugin-registry/artifact"
 	"github.com/blairham/plugin-registry/cache"
 	"github.com/blairham/plugin-registry/digest"
+	"github.com/blairham/plugin-registry/index"
 	"github.com/blairham/plugin-registry/lock"
 	"github.com/blairham/plugin-registry/resolve"
 	"github.com/blairham/plugin-registry/signature"
@@ -59,21 +62,47 @@ func DefaultTrust(namespace string) Trust {
 }
 
 // Host is one host's view of its plugins.
+//
+// The fields are in the order the fieldalignment linter wants; its fixer drops
+// doc comments when it reorders, so keep new fields in that order.
 type Host struct {
-	Stderr       io.Writer
-	Requires     map[string]string
-	Mirrors      map[string]string
+	// Stderr receives notices: dev overrides, new pins, an unreachable index.
+	// Default os.Stderr.
+	Stderr io.Writer
+	// Requires maps an address (short or full) to a version constraint.
+	Requires map[string]string
+	// Mirrors maps "<registry>/<namespace>" to the location to read it from:
+	// another registry host, "http://host:port" for a plain-HTTP local
+	// registry, or "oci-layout:///abs/dir".
+	Mirrors map[string]string
+	// DevOverrides maps an address to a binary or a Go module directory.
 	DevOverrides map[string]string
-	Protocols    map[string]int
-	Frozen       *bool
-	Version      string
-	Namespace    string
-	LockPath     string
-	Cache        cache.Cache
-	Name         string
-	Trust        []Trust
-	DevKeys      []signature.Key
-	Platforms    []string
+	// Protocols maps a plugin kind to the protocol version the host speaks.
+	// The host accepts that version and the one before it.
+	Protocols map[string]int
+	// Frozen refuses to change the lock. Default: true when CI is set.
+	Frozen *bool
+	// Version is the host's own version; anything not X.Y.Z is a dev build.
+	Version string
+	// Namespace completes short addresses. Default "blairham".
+	Namespace string
+	// LockPath is the project's lock file.
+	LockPath string
+	// Cache is the plugin cache. Default: cache.DefaultDir().
+	Cache cache.Cache
+	// Name is the host's name as it appears in addresses: "chaos-lab".
+	Name string
+	// Trust lists keyless trust policies for plugins.
+	// Default: DefaultTrust(Namespace).
+	Trust []Trust
+	// IndexTrust lists keyless trust policies for the plugin index.
+	// Default: IndexTrust(namespace) for each namespace.
+	IndexTrust []Trust
+	// DevKeys are public keys trusted for plugins and indexes read from local
+	// layouts, never from a registry.
+	DevKeys []signature.Key
+	// Platforms the lock must cover besides this machine's.
+	Platforms []string
 }
 
 // Platform is this machine's platform.
@@ -145,7 +174,7 @@ func (h *Host) Resolver() (*resolve.Resolver, error) {
 		}
 		c = cache.Cache{Dir: dir}
 	}
-	tr, err := trustroot.Default()
+	tr, err := h.trustedRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +285,7 @@ func (h *Host) change(
 	if err != nil {
 		return nil, err
 	}
+	r.Advisor = &lazyAdvisor{ctx: ctx, h: h, docs: map[string]*index.Document{}}
 	var changes []resolve.Change
 	err = lock.Update(ctx, h.LockPath, func(l *lock.Lock) error {
 		l.AddPlatform(Platform().String())
@@ -352,3 +382,6 @@ func isDevBuild(v string) bool {
 	_, err := version.Parse(strings.TrimPrefix(v, "v"))
 	return err != nil
 }
+
+// trustedRoot is the Sigstore trusted root keyless signatures chain to.
+func (h *Host) trustedRoot() (*root.TrustedRoot, error) { return trustroot.Default() }

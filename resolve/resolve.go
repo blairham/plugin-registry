@@ -26,6 +26,7 @@ import (
 	"github.com/blairham/plugin-registry/artifact"
 	"github.com/blairham/plugin-registry/cache"
 	"github.com/blairham/plugin-registry/digest"
+	"github.com/blairham/plugin-registry/index"
 	"github.com/blairham/plugin-registry/lock"
 	"github.com/blairham/plugin-registry/source"
 	"github.com/blairham/plugin-registry/version"
@@ -66,13 +67,29 @@ type Resolver struct {
 	Open     func(ctx context.Context, a address.Address) (source.Source, error)
 	Verifier Verifier
 	Cache    cache.Cache
+	// Advisor, when set, is the index. A version it marks yanked is never
+	// chosen, a deprecated one is chosen with a notice, and a version it knows
+	// must have the digest it records. When it is nil, or does not know a
+	// version, resolution is unchanged.
+	Advisor Advisor
 }
+
+// Advisor is what the resolver asks the index; *index.Document is one.
+type Advisor interface {
+	Release(a address.Address, v version.Version) (index.Release, bool)
+}
+
+// ErrIndexMismatch reports a version whose index digest differs from the one
+// the plugin index records for it.
+var ErrIndexMismatch = errors.New("digest differs from the plugin index")
 
 // Change is one pin that Ensure or Update added or moved.
 type Change struct {
 	Address       string
 	From, To      string // From is empty for a new pin
 	SignerChanged bool
+	// Notice is the index's deprecation message for the new version, if any.
+	Notice string
 }
 
 func (c Change) String() string {
@@ -82,6 +99,9 @@ func (c Change) String() string {
 	}
 	if c.SignerChanged {
 		s += " (SIGNER CHANGED)"
+	}
+	if c.Notice != "" {
+		s += " (deprecated: " + c.Notice + ")"
 	}
 	return s
 }
@@ -165,21 +185,27 @@ func (r *Resolver) resolve(ctx context.Context, l *lock.Lock, reqs []Requirement
 	return changes, nil
 }
 
-// pick returns the highest version q allows that is published for every
-// platform l covers, and its index.
-func pick(
+// pick returns the highest version q allows that the index has not yanked and
+// that is published for every platform l covers, its index, and what the
+// plugin index says about it.
+func (r *Resolver) pick(
 	ctx context.Context,
 	src source.Source,
 	l *lock.Lock,
 	q Requirement,
-) (version.Version, artifact.Index, error) {
+) (version.Version, artifact.Index, index.Release, error) {
 	tags, err := source.Tags(ctx, src)
 	if err != nil {
-		return version.Version{}, artifact.Index{}, fmt.Errorf("listing versions: %w", err)
+		return version.Version{}, artifact.Index{}, index.Release{}, fmt.Errorf("listing versions: %w", err)
 	}
 	inspected := map[string]artifact.Index{}
 	var inspectErr error
+	var yanked []string
 	v, err := version.Select(tags, q.Constraint, func(v version.Version) bool {
+		if adv, ok := r.advise(q.Address, v); ok && adv.Yanked != "" {
+			yanked = append(yanked, v.String()+" (yanked: "+adv.Yanked+")")
+			return false
+		}
 		idx, ierr := artifact.Inspect(ctx, src, v.String())
 		if ierr != nil {
 			inspectErr = ierr
@@ -190,13 +216,32 @@ func pick(
 	})
 	switch {
 	case err != nil && inspectErr != nil:
-		return version.Version{}, artifact.Index{}, fmt.Errorf("%w (last error: %w)", err, inspectErr)
+		return version.Version{}, artifact.Index{}, index.Release{}, fmt.Errorf("%w (last error: %w)", err, inspectErr)
+	case err != nil && len(yanked) > 0:
+		return version.Version{}, artifact.Index{}, index.Release{}, fmt.Errorf(
+			"%w: skipped %s", err, strings.Join(yanked, ", "),
+		)
 	case err != nil:
-		return version.Version{}, artifact.Index{}, fmt.Errorf(
+		return version.Version{}, artifact.Index{}, index.Release{}, fmt.Errorf(
 			"%w for every platform the lock covers (%s)", err, strings.Join(l.Platforms, ", "),
 		)
 	}
-	return v, inspected[v.String()], nil
+	idx := inspected[v.String()]
+	adv, known := r.advise(q.Address, v)
+	if known && adv.Digest != idx.Digest {
+		return version.Version{}, artifact.Index{}, index.Release{}, fmt.Errorf(
+			"%w: %s %s is %s in the registry and %s in the index; nothing was changed",
+			ErrIndexMismatch, q.Address, v, idx.Digest, adv.Digest,
+		)
+	}
+	return v, idx, adv, nil
+}
+
+func (r *Resolver) advise(a address.Address, v version.Version) (index.Release, bool) {
+	if r.Advisor == nil {
+		return index.Release{}, false
+	}
+	return r.Advisor.Release(a, v)
 }
 
 // resolveOne pins q in l and reports whether the pin changed.
@@ -205,7 +250,7 @@ func (r *Resolver) resolveOne(ctx context.Context, l *lock.Lock, q Requirement) 
 	if err != nil {
 		return Change{}, false, err
 	}
-	v, idx, err := pick(ctx, src, l, q)
+	v, idx, adv, err := r.pick(ctx, src, l, q)
 	if err != nil {
 		return Change{}, false, err
 	}
@@ -238,7 +283,7 @@ func (r *Resolver) resolveOne(ctx context.Context, l *lock.Lock, q Requirement) 
 		len(old.Platforms) == len(e.Platforms) {
 		return Change{}, false, nil
 	}
-	c := Change{Address: key, To: e.Version}
+	c := Change{Address: key, To: e.Version, Notice: adv.Deprecated}
 	if had {
 		c.From = old.Version
 		c.SignerChanged = old.Signer != e.Signer

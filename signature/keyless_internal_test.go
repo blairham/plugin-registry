@@ -52,7 +52,7 @@ func TestKeyless(t *testing.T) {
 			identity: workflow + "@refs/tags/v0.7.0",
 			issuer:   issuer,
 			version:  "0.7.1",
-			want:     "not from the tag refs/tags/v0.7.1",
+			want:     "not from refs/tags/v0.7.1",
 		},
 		{name: "a branch", identity: workflow + "@refs/heads/main", issuer: issuer, version: "0.7.0", want: "SAN"},
 		{
@@ -92,7 +92,7 @@ func TestKeyless(t *testing.T) {
 			if perr != nil {
 				t.Fatal(perr)
 			}
-			s, err := v.verifyEntity(e, a, ver, sum[:]) //nolint:govet // the subtest's own err
+			s, err := v.verifyEntity(e, a.Namespace, TagRef(ver), sum[:]) //nolint:govet // the subtest's own err
 
 			if tt.want == "" {
 				if err != nil {
@@ -119,7 +119,7 @@ func TestKeyless(t *testing.T) {
 	}
 	other, _ := address.Parse("chaos-lab/provider/kind-compose", address.Defaults{Namespace: "someone"})
 	ver, _ := version.Parse("0.7.0")
-	if _, err := v.verifyEntity(e, other, ver, sum[:]); err == nil {
+	if _, err := v.verifyEntity(e, other.Namespace, TagRef(ver), sum[:]); err == nil {
 		t.Fatal("a signature was accepted for a namespace with no trust policy")
 	}
 }

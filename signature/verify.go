@@ -52,8 +52,11 @@ type Verifier struct {
 	Keys     []Key
 }
 
-// Verify finds the bundles attached to index and returns the signer of the
-// first one a policy for a's namespace accepts.
+// TagRef is the git ref a plugin version must be signed from.
+func TagRef(v version.Version) string { return "refs/tags/v" + v.String() }
+
+// Verify checks the bundles attached to a plugin's index: they must be signed
+// from the tag of version ver.
 func (v *Verifier) Verify(
 	ctx context.Context,
 	src source.Source,
@@ -61,51 +64,63 @@ func (v *Verifier) Verify(
 	ver version.Version,
 	index digest.Digest,
 ) (lock.Signer, error) {
-	bundles, err := Bundles(ctx, src, index)
+	s, err := v.VerifyRef(ctx, src, a.Namespace, TagRef(ver), index)
+	if err != nil {
+		return lock.Signer{}, fmt.Errorf("%s %s: %w", a, ver, err)
+	}
+	return s, nil
+}
+
+// VerifyRef finds the bundles attached to subject and returns the signer of the
+// first one a policy or key for namespace accepts. A keyless signature must
+// have been made from ref: its identity must end in "@"+ref, and the
+// certificate's source ref, when present, must equal ref.
+func (v *Verifier) VerifyRef(
+	ctx context.Context,
+	src source.Source,
+	namespace, ref string,
+	subject digest.Digest,
+) (lock.Signer, error) {
+	bundles, err := Bundles(ctx, src, subject)
 	if err != nil {
 		return lock.Signer{}, err
 	}
-	sum, err := hex.DecodeString(index.Hex())
+	sum, err := hex.DecodeString(subject.Hex())
 	if err != nil {
 		return lock.Signer{}, err
 	}
 	var reasons []string
 	for _, raw := range bundles {
 		var b bundle.Bundle
-		if err := b.UnmarshalJSON(raw); err != nil {
-			reasons = append(reasons, "unreadable bundle: "+err.Error())
+		if uerr := b.UnmarshalJSON(raw); uerr != nil {
+			reasons = append(reasons, "unreadable bundle: "+uerr.Error())
 			continue
 		}
-		s, err := v.verifyEntity(&b, a, ver, sum)
-		if err == nil {
+		s, verr := v.verifyEntity(&b, namespace, ref, sum)
+		if verr == nil {
 			return s, nil
 		}
-		reasons = append(reasons, err.Error())
+		reasons = append(reasons, verr.Error())
 	}
-	return lock.Signer{}, fmt.Errorf("%w for %s %s: %s", ErrUntrusted, a, ver, strings.Join(reasons, "; "))
+	return lock.Signer{}, fmt.Errorf("%w: %s", ErrUntrusted, strings.Join(reasons, "; "))
 }
 
-// verifyEntity checks one signed entity against every policy and key for a's
+// verifyEntity checks one signed entity against every policy and key for
 // namespace.
-func (v *Verifier) verifyEntity(
-	e verify.SignedEntity,
-	a address.Address,
-	ver version.Version,
-	sum []byte,
-) (lock.Signer, error) {
+func (v *Verifier) verifyEntity(e verify.SignedEntity, namespace, ref string, sum []byte) (lock.Signer, error) {
 	var reasons []string
 	for _, p := range v.Policies {
-		if p.Namespace != a.Namespace {
+		if p.Namespace != namespace {
 			continue
 		}
-		s, err := v.keyless(e, p, ver, sum)
+		s, err := v.keyless(e, p, ref, sum)
 		if err == nil {
 			return s, nil
 		}
 		reasons = append(reasons, err.Error())
 	}
 	for _, k := range v.Keys {
-		if k.Namespace != a.Namespace {
+		if k.Namespace != namespace {
 			continue
 		}
 		s, err := withKey(e, k, sum)
@@ -115,12 +130,12 @@ func (v *Verifier) verifyEntity(
 		reasons = append(reasons, err.Error())
 	}
 	if len(reasons) == 0 {
-		return lock.Signer{}, fmt.Errorf("nothing is trusted for namespace %q", a.Namespace)
+		return lock.Signer{}, fmt.Errorf("nothing is trusted for namespace %q", namespace)
 	}
 	return lock.Signer{}, errors.New(strings.Join(reasons, "; "))
 }
 
-func (v *Verifier) keyless(e verify.SignedEntity, p Policy, ver version.Version, sum []byte) (lock.Signer, error) {
+func (v *Verifier) keyless(e verify.SignedEntity, p Policy, ref string, sum []byte) (lock.Signer, error) {
 	if v.Root == nil {
 		return lock.Signer{}, errors.New("no trusted root")
 	}
@@ -146,9 +161,8 @@ func (v *Verifier) keyless(e verify.SignedEntity, p Policy, ver version.Version,
 		return lock.Signer{}, errors.New("verified without a certificate")
 	}
 	c := res.Signature.Certificate
-	ref := "refs/tags/v" + ver.String()
 	if !strings.HasSuffix(c.SubjectAlternativeName, "@"+ref) {
-		return lock.Signer{}, fmt.Errorf("signed by %s, not from the tag %s", c.SubjectAlternativeName, ref)
+		return lock.Signer{}, fmt.Errorf("signed by %s, not from %s", c.SubjectAlternativeName, ref)
 	}
 	if c.SourceRepositoryRef != "" && c.SourceRepositoryRef != ref {
 		return lock.Signer{}, fmt.Errorf("signed from %s, not %s", c.SourceRepositoryRef, ref)
