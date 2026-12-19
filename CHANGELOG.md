@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/blairham/plugin-registry/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Added
+
+* cache prune keeps the blobs a host's records still run ([#12](https://github.com/blairham/plugin-registry/issues/12)) ([b2b704a](https://github.com/blairham/plugin-registry/commit/b2b704af582a1b4802e5419bfe53a49345703ffd))
+
 ## [0.1.0](https://github.com/blairham/plugin-registry/compare/v0.0.0...v0.1.0) (2026-12-18)
 
 
