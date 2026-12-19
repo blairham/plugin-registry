@@ -108,6 +108,11 @@ type Host struct {
 	DevKeys []signature.Key
 	// Platforms the lock must cover besides this machine's.
 	Platforms []string
+	// InUse returns the blobs the host's own records still run, whatever the
+	// lock now pins: a binary a project recorded and will run again (say, to
+	// tear down what it set up). Prune keeps them, and refuses to prune when
+	// it errs. Optional.
+	InUse func() ([]digest.Digest, error)
 }
 
 // Platform is this machine's platform.

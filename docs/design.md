@@ -325,6 +325,8 @@ registry/
 - Entries are read-only (mode `0555`, directory `0700`).
 - `cache prune` removes blobs and links that no lock on the machine references. A host records each
   lock it writes in `plugin-locks.txt`, so prune knows which locks exist.
+  It also keeps what the host's own records still run (`Host.InUse`), and refuses to prune when those
+  cannot be listed.
 
 ## Mirrors
 
@@ -563,7 +565,8 @@ kind-aws records, in the cluster's own state, which version owns each cluster-wi
 An `update` between `up` and `down` would otherwise have one version tear down what another created.
 The environment's state records the digest of the plugin that created it. `down` runs that digest
 from the plugin directory. If it no longer has it, `down` fails and names the version to fetch.
-`cache prune` keeps any digest that a standing environment on this machine still records.
+`cache prune` keeps any digest that a standing environment on this machine still records: the host
+lists them through `Host.InUse`.
 
 ## Compatibility
 
