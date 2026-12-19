@@ -24,18 +24,18 @@ being built.
 | `address` | Plugin addresses: `[<registry>/]<namespace>/<host>/<kind>/<name>` |
 | `version` | `X.Y.Z` versions, constraints, and choosing a version |
 | `digest` | `sha256:<hex>` digests and streaming verification |
-| `lock` | The lock file: format, validation, frozen mode, atomic locked writes |
+| `lock` | The lock file: format, validation, frozen mode, atomic locked writes; `fragments:` with each pin's `requiredBy` |
 | `cache` | A host's plugin directory (`$XDG_DATA_HOME/<host>/plugins/registry`): blobs by digest, and each plugin linked at `<namespace>/<kind>/<name>/<version>/<name>-<kind>` |
 | `source` | Where artifacts are read from: a registry (anonymous by default) or an OCI layout on disk |
-| `artifact` | Publish, inspect and install plugin artifacts; every blob goes through the cache |
-| `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries |
+| `artifact` | Publish, inspect and install plugin artifacts, and fragments (one manifest, a config and a tar of files); every blob goes through the cache |
+| `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries; fragments resolved transitively, one version per address (`fragments.go`) |
 | `index` | The advisory index: catalog, build (refuses a re-pushed version), push, signed fetch; yanks, deprecations, search |
 | `signature` | Sigstore bundles: attach by the `sha256-<hex>` tag schema, verify keyless (policy) or by key (dev mode) |
 | `publish` | One release: push the index, refuse a different re-push, sign (keyless in CI, or a dev key), attach; resumable after a signing failure |
 | `devconfig` | The user's dev file (`$XDG_CONFIG_HOME/<host>/dev.yaml`): overrides and trusted dev keys |
-| `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, `Mirror`, `Prune`, `LoadDev`, mirrors, trust, compatibility |
+| `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, `Mirror`, `Prune`, `LoadDev`, mirrors, trust, compatibility; `EnsureFragments`, `UpdateFragments`, `Fragment`, and the check that a project requires its fragments' plugins |
 | `hostcmd` | The shared commands (hashicorp/cli): init, update, `<group> list/search/path/mirror`, cache prune, dev link/unlink/list/trust |
-| `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `index build`, `dev keygen` |
+| `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `publish fragment`, `index build`, `dev keygen` |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |
 
 `PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCR ./source` reads a public package from

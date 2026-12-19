@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blairham/plugin-registry/address"
 	"github.com/blairham/plugin-registry/artifact"
 	"github.com/blairham/plugin-registry/index"
 	"github.com/blairham/plugin-registry/lock"
@@ -135,6 +136,17 @@ func (h *Host) changeFragments(
 	}
 	if rerr := h.recordLock(ctx); rerr != nil {
 		h.notice("%s: could not record %s for cache prune: %v\n", h.Name, h.LockPath, rerr)
+	}
+	// Resolving read each fragment's manifest and config; fetch its files too,
+	// so a pinned project renders offline from here on.
+	for _, k := range slices.Sorted(maps.Keys(after.Fragments)) {
+		a, perr := address.Parse(k, address.Defaults{})
+		if perr != nil {
+			return res, perr
+		}
+		if _, ferr := r.Fragment(ctx, after, a); ferr != nil {
+			return res, fmt.Errorf("fetching %s: %w", k, ferr)
+		}
 	}
 	return res, h.checkFragmentPlugins(after, res.Plugins)
 }
