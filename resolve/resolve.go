@@ -83,16 +83,20 @@ type Advisor interface {
 // the plugin index records for it.
 var ErrIndexMismatch = errors.New("digest differs from the plugin index")
 
-// Change is one pin that Ensure or Update added or moved.
+// Change is one pin that Ensure or Update added, moved or (for fragments)
+// removed.
 type Change struct {
 	Address  string
-	From, To string // From is empty for a new pin
+	From, To string // From is empty for a new pin, To for a removed one
 	// Notice is the index's deprecation message for the new version, if any.
 	Notice        string
 	SignerChanged bool
 }
 
 func (c Change) String() string {
+	if c.To == "" {
+		return c.Address + " " + c.From + " removed"
+	}
 	s := c.Address + " " + c.To
 	if c.From != "" {
 		s = c.Address + " " + c.From + " -> " + c.To

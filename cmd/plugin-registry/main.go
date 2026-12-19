@@ -26,9 +26,10 @@ func run(args []string, out, errOut io.Writer) int {
 		Version: Version,
 		Args:    args,
 		Commands: map[string]cli.CommandFactory{
-			"publish":     func() (cli.Command, error) { return &publishCommand{ui: ui}, nil },
-			"index build": func() (cli.Command, error) { return &indexBuildCommand{ui: ui, out: out}, nil },
-			"dev keygen":  func() (cli.Command, error) { return &keygenCommand{ui: ui}, nil },
+			"publish":          func() (cli.Command, error) { return &publishCommand{ui: ui}, nil },
+			"publish fragment": func() (cli.Command, error) { return &publishFragmentCommand{ui: ui}, nil },
+			"index build":      func() (cli.Command, error) { return &indexBuildCommand{ui: ui, out: out}, nil },
+			"dev keygen":       func() (cli.Command, error) { return &keygenCommand{ui: ui}, nil },
 		},
 		HelpWriter:  out,
 		ErrorWriter: errOut,
