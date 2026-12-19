@@ -5,8 +5,10 @@ package host_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,6 +85,37 @@ func TestPruneKeepsWhatLocksPin(t *testing.T) {
 	}
 	if removed, err = f.h.Prune(t.Context()); err != nil || len(removed) != 3 {
 		t.Fatalf("Prune with no lock removed %d blobs (%v); want the manifest, config and binary", len(removed), err)
+	}
+}
+
+// A blob the host says it still runs survives prune with no lock pinning
+// it: a project recorded that binary and will run it again.
+func TestPruneKeepsWhatTheHostStillUses(t *testing.T) {
+	f := newFixture(t, layoutMirror(t))
+	f.publish(t, provider(2), "binary")
+	p, err := f.h.Plugin(t.Context(), short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := digest.FromBytes([]byte("binary"))
+	if err = os.Remove(f.h.LockPath); err != nil {
+		t.Fatal(err)
+	}
+	f.h.InUse = func() ([]digest.Digest, error) { return []digest.Digest{bin}, nil }
+	removed, err := f.h.Prune(t.Context())
+	if err != nil || len(removed) != 2 || slices.Contains(removed, bin) {
+		t.Fatalf("Prune removed %v (%v); want the manifest and config, never the binary in use", removed, err)
+	}
+	if b, rerr := os.ReadFile(p); rerr != nil || string(b) != "binary" {
+		t.Fatalf("the binary in use, at %s: %q, %v", p, b, rerr)
+	}
+
+	f.h.InUse = func() ([]digest.Digest, error) { return nil, errors.New("a record is unreadable") }
+	if removed, err = f.h.Prune(t.Context()); err == nil || len(removed) != 0 {
+		t.Fatalf("Prune with InUse failing: removed %v (%v); want a refusal", removed, err)
+	}
+	if _, err = os.Stat(p); err != nil {
+		t.Fatalf("a refused prune removed the binary: %v", err)
 	}
 }
 

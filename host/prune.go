@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,6 +145,15 @@ func (h *Host) Prune(ctx context.Context) ([]digest.Digest, error) {
 	}
 	if keepErr != nil {
 		return nil, errors.Join(errors.New("not pruning: a known lock could not be read"), keepErr)
+	}
+	if h.InUse != nil {
+		used, uerr := h.InUse()
+		if uerr != nil {
+			return nil, fmt.Errorf("not pruning: %s could not list the plugins it still uses: %w", h.Name, uerr)
+		}
+		for _, d := range used {
+			keep[d] = true
+		}
 	}
 	return c.Prune(func(d digest.Digest) bool { return keep[d] })
 }
