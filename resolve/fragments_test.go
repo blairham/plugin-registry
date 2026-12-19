@@ -165,6 +165,67 @@ func TestFragmentsConflictNamesEveryRequirer(t *testing.T) {
 	}
 }
 
+func TestFragmentsBacktrackToAnOlderRequirer(t *testing.T) {
+	f := newFragments(t)
+	f.publish(t, "zookeeper", "3.0.0", nil, nil)
+	f.publish(t, "zookeeper", "4.0.0", nil, nil)
+	f.publish(t, "kafka", "2.0.0", map[string]string{"zk": "kind-compose/fragment/zookeeper@^3"}, nil)
+	f.publish(t, "kafka", "2.1.0", map[string]string{"zk": "kind-compose/fragment/zookeeper@^4"}, nil)
+	l := lock.New(linux.String())
+
+	// The newest kafka needs zookeeper 4, which the project's own ^3 forbids.
+	// The older kafka needs zookeeper 3, so that is the answer.
+	roots := []resolve.FragmentRequirement{use(t, "events", "kafka", "^2"), use(t, "coord", "zookeeper", "^3")}
+	if _, err := f.r.EnsureFragments(t.Context(), l, roots, false); err != nil {
+		t.Fatalf("a solvable graph was refused: %v", err)
+	}
+	if pinned(l, "kafka") != "2.0.0" || pinned(l, "zookeeper") != "3.0.0" {
+		t.Fatalf("kafka %s, zookeeper %s; want 2.0.0 and 3.0.0", pinned(l, "kafka"), pinned(l, "zookeeper"))
+	}
+	if err := l.Validate(); err != nil {
+		t.Fatalf("resolver wrote an invalid lock: %v", err)
+	}
+}
+
+func TestFragmentsBacktrackThroughADeeperChain(t *testing.T) {
+	f := newFragments(t)
+	// connect -> kafka -> zookeeper; only the oldest connect leads to a kafka
+	// whose zookeeper the project allows.
+	f.publish(t, "zookeeper", "3.0.0", nil, nil)
+	f.publish(t, "zookeeper", "4.0.0", nil, nil)
+	f.publish(t, "kafka", "2.0.0", map[string]string{"zk": "kind-compose/fragment/zookeeper@^3"}, nil)
+	f.publish(t, "kafka", "3.0.0", map[string]string{"zk": "kind-compose/fragment/zookeeper@^4"}, nil)
+	f.publish(t, "connect", "1.0.0", map[string]string{"kafka": "kind-compose/fragment/kafka@^2"}, nil)
+	f.publish(t, "connect", "1.1.0", map[string]string{"kafka": "kind-compose/fragment/kafka@^3"}, nil)
+	l := lock.New(linux.String())
+
+	roots := []resolve.FragmentRequirement{use(t, "sink", "connect", "^1"), use(t, "coord", "zookeeper", "^3")}
+	if _, err := f.r.EnsureFragments(t.Context(), l, roots, false); err != nil {
+		t.Fatalf("a solvable graph was refused: %v", err)
+	}
+	if pinned(l, "connect") != "1.0.0" || pinned(l, "kafka") != "2.0.0" || pinned(l, "zookeeper") != "3.0.0" {
+		t.Fatalf("connect %s, kafka %s, zookeeper %s", pinned(l, "connect"), pinned(l, "kafka"), pinned(l, "zookeeper"))
+	}
+}
+
+func TestFragmentsAllowACycle(t *testing.T) {
+	f := newFragments(t)
+	f.publish(t, "a", "1.0.0", map[string]string{"b": "kind-compose/fragment/b@^1"}, nil)
+	f.publish(t, "b", "1.0.0", map[string]string{"a": "kind-compose/fragment/a@^1"}, nil)
+	l := lock.New(linux.String())
+	if _, err := f.r.EnsureFragments(
+		t.Context(),
+		l,
+		[]resolve.FragmentRequirement{use(t, "x", "a", "^1")},
+		false,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if pinned(l, "a") != "1.0.0" || pinned(l, "b") != "1.0.0" {
+		t.Fatalf("lock = %+v", l.Fragments)
+	}
+}
+
 func TestFragmentsEnsureKeepsPinsAndUpdateMovesThem(t *testing.T) {
 	f := newFragments(t)
 	f.publish(t, "redis", "1.0.0", nil, nil)

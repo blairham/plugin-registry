@@ -732,13 +732,17 @@ fragments:
 
 `Host.EnsureFragments` takes the project's instances (name, address, constraint):
 
-1. **Rounds until settled.** Each round gathers the requirements on each address from the project
-   and from the fragments the previous round chose, then picks, per address, the existing pin if
-   every requirement allows it (`EnsureFragments`), or else the highest version every requirement
-   allows that the index has not yanked (`UpdateFragments`, or a pin that no longer answers). It
-   stops when a round chooses what the last one did, and reports a graph that has not settled after
-   32 rounds. This is not a full solver: it does not backtrack to an older requirer to free a
-   conflict. A conflict is an error naming every requirement on the address.
+1. **A backtracking search.** Fragments are chosen one address at a time, in address order. Each
+   address's candidates are its pin first, if the run keeps pins (`EnsureFragments`) and every
+   requirement allows it, and then every other version every requirement allows that the index has
+   not yanked, newest first. The registry is read only once the pin has failed, so a project whose
+   pins still answer resolves without opening a source. Choosing a version adds its requirements; a
+   choice that rules out an earlier one is undone and the next candidate tried, back up to the
+   earliest choice. So when a newer kafka needs a zookeeper the project forbids, an older kafka is
+   tried. If an answer exists, it is found, and it prefers pins and then newer versions in address
+   order. A graph with no answer is an error naming every requirement on the first fragment found
+   with no version left. The search gives up after trying 10,000 versions. A cycle (two fragments
+   requiring each other) is fine, since a fragment already chosen is checked, not chosen again.
 2. **Every new pin is verified,** with the same trust policies as plugins, and refused on a moved tag
    or a digest the index disagrees with.
 3. **The lock's fragments are replaced** with exactly the resolved set. A pin nothing requires any

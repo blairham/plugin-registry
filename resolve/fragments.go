@@ -23,18 +23,17 @@ import (
 // FragmentKind is the address kind of a fragment.
 const FragmentKind = index.FragmentKind
 
-// maxFragmentRounds bounds the search for one version per fragment. Each round
-// picks versions for the requirements the previous round's picks made; a graph
-// that has not settled by then is reported rather than searched further.
-const maxFragmentRounds = 32
+// maxFragmentTries bounds the search: how many fragment versions it tries
+// before giving up on a graph. Real graphs settle in a handful; the bound is
+// for a pathological one, which is reported rather than searched forever.
+const maxFragmentTries = 10000
 
 var (
 	// ErrFragmentConflict reports a fragment no single version of which
-	// satisfies every requirement on it.
+	// satisfies every requirement on it, whatever versions its requirers take.
 	ErrFragmentConflict = errors.New("no single version satisfies every requirement")
-	// ErrFragmentCycle reports a graph that did not settle on one version per
-	// fragment.
-	ErrFragmentCycle = errors.New("fragment requirements did not settle")
+	// ErrFragmentSearch reports a graph the search gave up on.
+	ErrFragmentSearch = errors.New("gave up searching for fragment versions")
 )
 
 // FragmentRequirement is one fragment a project uses directly.
@@ -121,16 +120,18 @@ type picked struct {
 	cfg    artifact.FragmentConfig
 }
 
-// fragmentRun is one resolution: what it has read, so a round never reads a
-// source or a config twice.
+// fragmentRun is one resolution: what it has read, so the search never reads a
+// source, a tag list or a config twice, and the first conflict it met.
 type fragmentRun struct {
-	r      *Resolver
-	l      *lock.Lock
-	keep   map[string]bool
-	srcs   map[string]source.Source
-	tags   map[string][]string
-	cfgs   map[digest.Digest]artifact.FragmentConfig
-	frozen bool
+	r        *Resolver
+	l        *lock.Lock
+	keep     map[string]bool
+	srcs     map[string]source.Source
+	tags     map[string][]string
+	cfgs     map[digest.Digest]artifact.FragmentConfig
+	conflict error
+	tries    int
+	frozen   bool
 }
 
 func (r *Resolver) fragments(
@@ -164,44 +165,247 @@ func (r *Resolver) fragments(
 	return res, err
 }
 
-// solve picks one version per fragment address until a round's picks require
-// exactly what the round started from.
+// solve finds one version per fragment address that every requirement on it
+// allows, the requirements of the chosen versions included.
 func (run *fragmentRun) solve(
 	ctx context.Context,
 	roots []FragmentRequirement,
 ) (map[string]picked, map[string]map[string]string, error) {
 	chosen := map[string]picked{}
-	for range maxFragmentRounds {
-		reqs, addrs, err := requirements(roots, chosen)
-		if err != nil {
-			return nil, nil, err
-		}
-		next := map[string]picked{}
-		var missing []string
-		for _, k := range slices.Sorted(maps.Keys(reqs)) {
-			p, err := run.pick(ctx, addrs[k], reqs[k])
-			if errors.Is(err, lock.ErrFrozen) {
-				missing = append(missing, k)
-				continue
-			}
-			if err != nil {
-				return nil, nil, fmt.Errorf("%s: %w", k, err)
-			}
-			next[k] = p
-		}
-		if len(missing) > 0 {
-			return nil, nil, fmt.Errorf(
-				"%w: fragments not pinned at a version every requirement allows: %s "+
-					"(run init without --locked, and commit the lock)",
-				lock.ErrFrozen, strings.Join(missing, ", "),
-			)
-		}
-		if samePicks(chosen, next) {
-			return next, reqs, nil
-		}
-		chosen = next
+	ok, err := run.search(ctx, roots, chosen)
+	if err != nil {
+		return nil, nil, err
 	}
-	return nil, nil, fmt.Errorf("%w after %d rounds", ErrFragmentCycle, maxFragmentRounds)
+	if !ok {
+		if run.frozen {
+			return nil, nil, fmt.Errorf("%w: %w (run init without --locked, and commit the lock)",
+				lock.ErrFrozen, run.conflict)
+		}
+		return nil, nil, run.conflict
+	}
+	reqs, _, err := requirements(roots, chosen)
+	return chosen, reqs, err
+}
+
+// search extends chosen by one fragment at a time, depth first: the pin when
+// the run keeps it, then every other version the requirements allow, newest
+// first. A choice whose requirements rule out an earlier choice is undone and
+// the next version tried, so the answer is found whenever one exists. It
+// reports false, with run.conflict set, when there is none; an error is a
+// failure to read or verify, which no other choice would mend.
+func (run *fragmentRun) search(
+	ctx context.Context,
+	roots []FragmentRequirement,
+	chosen map[string]picked,
+) (bool, error) {
+	reqs, addrs, err := requirements(roots, chosen)
+	if err != nil {
+		return false, err
+	}
+	next, consistent, err := run.frontier(reqs, chosen)
+	if err != nil || !consistent {
+		return false, err
+	}
+	if next == "" {
+		return true, nil
+	}
+	pin, pinned, err := run.pinCandidate(addrs[next], reqs[next])
+	if err != nil {
+		return false, err
+	}
+	if pinned != "" {
+		if ok, terr := run.try(ctx, roots, chosen, next, []candidate{pin}); terr != nil || ok {
+			return ok, terr
+		}
+	}
+	if run.frozen {
+		if pinned == "" {
+			run.noteConflict(next, reqs[next], nil)
+		}
+		return false, nil
+	}
+	// The pin is not enough: only now is the registry read.
+	rest, err := run.registryCandidates(ctx, addrs[next], reqs[next], pinned)
+	if err != nil {
+		return false, err
+	}
+	return run.try(ctx, roots, chosen, next, rest)
+}
+
+// frontier checks that every chosen version still answers every requirement
+// on it (noting the conflict when one does not), and returns the next address
+// to choose for, in address order: "" when every required address is chosen.
+func (run *fragmentRun) frontier(
+	reqs map[string]map[string]string,
+	chosen map[string]picked,
+) (next string, consistent bool, err error) {
+	for _, k := range slices.Sorted(maps.Keys(chosen)) {
+		ok, aerr := allowedBy(reqs[k], chosen[k].ver)
+		if aerr != nil {
+			return "", false, aerr
+		}
+		if !ok {
+			run.noteConflict(k, reqs[k], nil)
+			return "", false, nil
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(reqs)) {
+		if _, done := chosen[k]; !done {
+			return k, true, nil
+		}
+	}
+	return "", true, nil
+}
+
+// try chooses each candidate for k in turn and searches on from it, undoing
+// the choice when nothing answers below it.
+func (run *fragmentRun) try(
+	ctx context.Context,
+	roots []FragmentRequirement,
+	chosen map[string]picked,
+	k string,
+	cands []candidate,
+) (bool, error) {
+	for _, c := range cands {
+		run.tries++
+		if run.tries > maxFragmentTries {
+			return false, fmt.Errorf("%w after trying %d versions", ErrFragmentSearch, maxFragmentTries)
+		}
+		p, err := c.load(ctx)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", k, err)
+		}
+		chosen[k] = p
+		ok, err := run.search(ctx, roots, chosen)
+		if err != nil || ok {
+			return ok, err
+		}
+		delete(chosen, k)
+	}
+	return false, nil
+}
+
+// noteConflict records the first conflict the search meets: it is the one on
+// the newest versions, so the most useful to report when nothing answers.
+func (run *fragmentRun) noteConflict(k string, by map[string]string, yanked []string) {
+	if run.conflict == nil {
+		run.conflict = fmt.Errorf("%s: %w", k, conflict(by, yanked))
+	}
+}
+
+// allowedBy reports whether every requirement in by allows v.
+func allowedBy(by map[string]string, v version.Version) (bool, error) {
+	for _, b := range slices.Sorted(maps.Keys(by)) {
+		c, err := version.ParseConstraint(by[b])
+		if err != nil {
+			return false, fmt.Errorf("required by %s: %w", b, err)
+		}
+		if !c.Allows(v) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// candidate is one version the search may try, read only when it is tried.
+type candidate struct {
+	load func(context.Context) (picked, error)
+}
+
+// pinCandidate is a's pin, and its version, when the run keeps pins (or is
+// frozen) and every requirement allows it; "" when there is none to try.
+func (run *fragmentRun) pinCandidate(a address.Address, by map[string]string) (candidate, string, error) {
+	k := a.String()
+	e, ok := run.l.Fragments[k]
+	if !ok || (!run.keep[k] && !run.frozen) {
+		return candidate{}, "", nil
+	}
+	v, err := version.Parse(e.Version)
+	if err != nil {
+		return candidate{}, "", err
+	}
+	if ok, err := allowedBy(by, v); err != nil || !ok {
+		return candidate{}, "", err
+	}
+	return candidate{load: func(ctx context.Context) (picked, error) {
+		cfg, err := run.config(ctx, a, e.Digest)
+		return picked{addr: a, ver: v, digest: e.Digest, cfg: cfg}, err
+	}}, e.Version, nil
+}
+
+// registryCandidates are the versions of a the registry lists that every
+// requirement allows, newest first, skipping pin and yanked versions.
+func (run *fragmentRun) registryCandidates(
+	ctx context.Context,
+	a address.Address,
+	by map[string]string,
+	pin string,
+) ([]candidate, error) {
+	var out []candidate
+	k := a.String()
+	src, err := run.source(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	tags, ok := run.tags[k]
+	if !ok {
+		if tags, err = source.Tags(ctx, src); err != nil {
+			return nil, fmt.Errorf("%s: listing versions: %w", k, err)
+		}
+		run.tags[k] = tags
+	}
+	var vs []version.Version
+	var yanked []string
+	for _, t := range tags {
+		v, perr := version.Parse(t)
+		if perr != nil || t == pin {
+			continue
+		}
+		if ok, aerr := allowedBy(by, v); aerr != nil || !ok {
+			if aerr != nil {
+				return nil, aerr
+			}
+			continue
+		}
+		if adv, known := run.r.advise(a, v); known && adv.Yanked != "" {
+			yanked = append(yanked, t+" (yanked: "+adv.Yanked+")")
+			continue
+		}
+		vs = append(vs, v)
+	}
+	slices.SortFunc(vs, func(x, y version.Version) int { return y.Compare(x) })
+	for _, v := range vs {
+		out = append(out, candidate{load: func(ctx context.Context) (picked, error) {
+			return run.loadVersion(ctx, src, a, v)
+		}})
+	}
+	if len(out) == 0 && pin == "" {
+		run.noteConflict(k, by, yanked)
+	}
+	return out, nil
+}
+
+// loadVersion reads version v of a from the registry: its digest, checked
+// against the lock and the index, and its config.
+func (run *fragmentRun) loadVersion(
+	ctx context.Context,
+	src source.Source,
+	a address.Address,
+	v version.Version,
+) (picked, error) {
+	d, err := run.digestOf(ctx, src, a, v)
+	if err != nil {
+		return picked{}, err
+	}
+	cfg, err := run.config(ctx, a, d)
+	if err != nil {
+		return picked{}, err
+	}
+	if cfg.Name != a.Name || cfg.Version != v.String() {
+		return picked{}, fmt.Errorf("%w: %s %s describes itself as %s %s",
+			artifact.ErrNotFragment, a, v, cfg.Name, cfg.Version)
+	}
+	return picked{addr: a, ver: v, digest: d, cfg: cfg}, nil
 }
 
 // requirements are the constraints on each fragment address, keyed by
@@ -250,91 +454,6 @@ func requirements(
 		}
 	}
 	return reqs, addrs, nil
-}
-
-// pick chooses a's version: its pin when the run keeps pins and every
-// requirement allows it, otherwise the highest version every requirement
-// allows. Frozen, it never chooses anything but the pin.
-func (run *fragmentRun) pick(ctx context.Context, a address.Address, by map[string]string) (picked, error) {
-	cons := make([]version.Constraint, 0, len(by))
-	for _, b := range slices.Sorted(maps.Keys(by)) {
-		c, err := version.ParseConstraint(by[b])
-		if err != nil {
-			return picked{}, fmt.Errorf("required by %s: %w", b, err)
-		}
-		cons = append(cons, c)
-	}
-	allows := func(v version.Version) bool {
-		for _, c := range cons {
-			if !c.Allows(v) {
-				return false
-			}
-		}
-		return true
-	}
-	k := a.String()
-	if e, ok := run.l.Fragments[k]; ok && (run.keep[k] || run.frozen) {
-		v, err := version.Parse(e.Version)
-		if err != nil {
-			return picked{}, err
-		}
-		if allows(v) {
-			cfg, err := run.config(ctx, a, e.Digest)
-			if err != nil {
-				return picked{}, err
-			}
-			return picked{addr: a, ver: v, digest: e.Digest, cfg: cfg}, nil
-		}
-	}
-	if run.frozen {
-		return picked{}, lock.ErrFrozen
-	}
-	return run.pickNew(ctx, a, by, cons[0], allows)
-}
-
-func (run *fragmentRun) pickNew(
-	ctx context.Context,
-	a address.Address,
-	by map[string]string,
-	first version.Constraint,
-	allows func(version.Version) bool,
-) (picked, error) {
-	src, err := run.source(ctx, a)
-	if err != nil {
-		return picked{}, err
-	}
-	k := a.String()
-	tags, ok := run.tags[k]
-	if !ok {
-		if tags, err = source.Tags(ctx, src); err != nil {
-			return picked{}, fmt.Errorf("listing versions: %w", err)
-		}
-		run.tags[k] = tags
-	}
-	var yanked []string
-	v, err := version.Select(tags, first, func(v version.Version) bool {
-		if adv, ok := run.r.advise(a, v); ok && adv.Yanked != "" {
-			yanked = append(yanked, v.String()+" (yanked: "+adv.Yanked+")")
-			return false
-		}
-		return allows(v)
-	})
-	if err != nil {
-		return picked{}, conflict(by, yanked)
-	}
-	d, err := run.digestOf(ctx, src, a, v)
-	if err != nil {
-		return picked{}, err
-	}
-	cfg, err := run.config(ctx, a, d)
-	if err != nil {
-		return picked{}, err
-	}
-	if cfg.Name != a.Name || cfg.Version != v.String() {
-		return picked{}, fmt.Errorf("%w: %s %s describes itself as %s %s",
-			artifact.ErrNotFragment, k, v, cfg.Name, cfg.Version)
-	}
-	return picked{addr: a, ver: v, digest: d, cfg: cfg}, nil
 }
 
 // conflict is the error for a fragment no version of which every requirement
@@ -477,16 +596,4 @@ func (run *fragmentRun) commit(
 		run.l.Fragments = nil
 	}
 	return changes, nil
-}
-
-func samePicks(a, b map[string]picked) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, p := range a {
-		if q, ok := b[k]; !ok || q.digest != p.digest {
-			return false
-		}
-	}
-	return true
 }
