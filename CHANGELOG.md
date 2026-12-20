@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/blairham/plugin-registry/compare/v0.2.0...v0.3.0) (2026-12-20)
+
+
+### Added
+
+* fragment artifacts, their lock section and transitive resolution ([#14](https://github.com/blairham/plugin-registry/issues/14)) ([ea42750](https://github.com/blairham/plugin-registry/commit/ea42750970a989aaff624d64a8c66a7f6847d576))
+* init and update pin a host's fragments ([#17](https://github.com/blairham/plugin-registry/issues/17)) ([7ffe2ea](https://github.com/blairham/plugin-registry/commit/7ffe2ead904154d778d6197505fa2d2b90100563)), closes [#16](https://github.com/blairham/plugin-registry/issues/16)
+
 ## [0.2.0](https://github.com/blairham/plugin-registry/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
