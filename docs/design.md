@@ -753,6 +753,10 @@ fragments:
    and its pin, if it has one, must be a version the fragment allows. Every unmet one is reported in
    one `ErrFragmentPlugins` error, after the lock is written.
 
+A host that sets `hostcmd.Options.Fragments` gets this from the shared commands. `init` pins
+fragments after plugins (and, frozen, only checks them), and `update` moves both. `update <address>`
+moves only what it names, by each address's kind.
+
 ## Measured facts
 
 Measured 2026-12-18 with anonymous requests only:

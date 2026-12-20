@@ -23,6 +23,7 @@ import (
 
 	"github.com/blairham/plugin-registry/devconfig"
 	"github.com/blairham/plugin-registry/host"
+	"github.com/blairham/plugin-registry/resolve"
 )
 
 // Options wires the commands to one host.
@@ -38,6 +39,10 @@ type Options struct {
 	Name string
 	// Group names the plugin subcommands: "providers" gives "providers list".
 	Group string
+	// Fragments, when set, returns the fragments the project uses directly.
+	// init then pins them (transitively) after its plugins, and update moves
+	// their pins too. A host with no fragments leaves it nil.
+	Fragments func() ([]host.FragmentUse, error)
 }
 
 // Commands returns the shared commands, keyed as hashicorp/cli expects.
@@ -191,8 +196,20 @@ func runInit(c *command, args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
+	all := stringers(changes)
+	if c.o.Fragments != nil {
+		uses, ferr := c.o.Fragments()
+		if ferr != nil {
+			return c.fail(ferr)
+		}
+		res, ferr := h.EnsureFragments(ctx, uses)
+		if ferr != nil {
+			return c.fail(ferr)
+		}
+		all = append(all, stringers(res.Changes)...)
+	}
 	if !h.IsFrozen() {
-		printChanges(c, h, stringers(changes))
+		printChanges(c, h, all)
 	}
 	fetched, err := h.InstallAll(ctx)
 	if err != nil {
@@ -224,12 +241,57 @@ func runUpdate(c *command, args []string) int {
 	}
 	ctx, stop := ctx()
 	defer stop()
-	changes, err := h.Update(ctx, only...)
+	if c.o.Fragments == nil {
+		changes, uerr := h.Update(ctx, only...)
+		if uerr != nil {
+			return c.fail(uerr)
+		}
+		printChanges(c, h, stringers(changes))
+		return 0
+	}
+	plugins, fragments, err := splitByKind(h, only)
 	if err != nil {
 		return c.fail(err)
 	}
-	printChanges(c, h, stringers(changes))
+	var all []fmt.Stringer
+	// Named addresses update only their own kind; none named updates both.
+	if len(only) == 0 || len(plugins) > 0 {
+		changes, uerr := h.Update(ctx, plugins...)
+		if uerr != nil {
+			return c.fail(uerr)
+		}
+		all = stringers(changes)
+	}
+	if len(only) == 0 || len(fragments) > 0 {
+		uses, ferr := c.o.Fragments()
+		if ferr != nil {
+			return c.fail(ferr)
+		}
+		res, ferr := h.UpdateFragments(ctx, uses, fragments...)
+		if ferr != nil {
+			return c.fail(ferr)
+		}
+		all = append(all, stringers(res.Changes)...)
+	}
+	printChanges(c, h, all)
 	return 0
+}
+
+// splitByKind sorts the addresses update was given into plugins and
+// fragments, by each address's kind.
+func splitByKind(h *host.Host, only []string) (plugins, fragments []string, err error) {
+	for _, s := range only {
+		a, perr := h.Parse(s)
+		if perr != nil {
+			return nil, nil, perr
+		}
+		if a.Kind == resolve.FragmentKind {
+			fragments = append(fragments, s)
+		} else {
+			plugins = append(plugins, s)
+		}
+	}
+	return plugins, fragments, nil
 }
 
 func runList(c *command, args []string) int {

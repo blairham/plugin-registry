@@ -26,6 +26,7 @@ const short = "chaos-lab/provider/kind-compose"
 
 type env struct {
 	cmds     map[string]cli.CommandFactory
+	opts     hostcmd.Options
 	out, err *bytes.Buffer
 	registry string
 	lockPath string
@@ -48,7 +49,7 @@ func setup(t *testing.T) *env {
 		pub: pub, priv: priv,
 	}
 	cacheDir := t.TempDir()
-	e.cmds = hostcmd.Commands(hostcmd.Options{
+	e.opts = hostcmd.Options{
 		Name:  "chaos-lab",
 		Group: "providers",
 		UI:    &cli.BasicUi{Writer: e.out, ErrorWriter: e.err},
@@ -66,7 +67,8 @@ func setup(t *testing.T) *env {
 			}
 			return h, h.LoadDev()
 		},
-	})
+	}
+	e.cmds = hostcmd.Commands(e.opts)
 	return e
 }
 
@@ -122,6 +124,92 @@ func (e *env) expect(t *testing.T, code int, name string, args ...string) string
 		t.Fatalf("%s %v exited %d; want %d\nstdout: %s\nstderr: %s", name, args, got, code, e.out, e.err)
 	}
 	return e.out.String() + e.err.String()
+}
+
+const kafka = "chaos-lab/fragment/kafka"
+
+// publishFragment puts a dev-key-signed kafka fragment beside the plugin,
+// needing the plugin at plugins when that is set.
+func (e *env) publishFragment(t *testing.T, v, plugins string) {
+	t.Helper()
+	a, _ := address.Parse(kafka, address.Defaults{Namespace: "acme"})
+	dst, err := source.Open(t.Context(), source.LayoutScheme+e.registry, a.Repository(), source.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := artifact.FragmentConfig{Name: "kafka", Version: v, Schema: artifact.FragmentSchema}
+	if plugins != "" {
+		cfg.Requires.Plugins = map[string]string{short: plugins}
+	}
+	d, err := artifact.PublishFragment(t.Context(), dst, cfg, []byte("kafka "+v), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kp, err := signature.LoadKeypair(e.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := content.FetchAll(t.Context(), dst, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := signature.SignBundle(t.Context(), kp, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = signature.Attach(t.Context(), dst, d, b); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withFragments rebuilds the commands with a host that uses kafka at c.
+func (e *env) withFragments(c string) {
+	e.opts.Fragments = func() ([]host.FragmentUse, error) {
+		return []host.FragmentUse{{Name: "events", From: kafka, Version: c}}, nil
+	}
+	e.cmds = hostcmd.Commands(e.opts)
+}
+
+func TestInitAndUpdatePinFragments(t *testing.T) {
+	e := setup(t)
+	e.publish(t, "0.7.0")
+	e.publishFragment(t, "2.0.0", "^0.7")
+	e.withFragments("^2")
+
+	if out := e.expect(t, 1, "init", "-locked"); !strings.Contains(out, "frozen") {
+		t.Fatalf("init -locked with no lock: %s", out)
+	}
+	out := e.expect(t, 0, "init")
+	if !strings.Contains(out, "ghcr.io/acme/"+kafka) || !strings.Contains(out, "2.0.0") {
+		t.Fatalf("init did not pin the fragment: %s", out)
+	}
+	if out = e.expect(t, 0, "init", "-locked"); strings.Contains(out, "Wrote") {
+		t.Fatalf("init -locked with a full lock changed it: %s", out)
+	}
+
+	// Naming a fragment moves only the fragment; naming nothing moves both.
+	e.publish(t, "0.7.1")
+	e.publishFragment(t, "2.1.0", "^0.7")
+	out = e.expect(t, 0, "update", kafka)
+	if !strings.Contains(out, "2.0.0 -> 2.1.0") || strings.Contains(out, "0.7.1") {
+		t.Fatalf("update %s: %s", kafka, out)
+	}
+	if out = e.expect(t, 0, "update"); !strings.Contains(out, "0.7.0 -> 0.7.1") {
+		t.Fatalf("update: %s", out)
+	}
+	if out = e.expect(t, 0, "update"); !strings.Contains(out, "Nothing to change") {
+		t.Fatalf("update with nothing new: %s", out)
+	}
+}
+
+func TestInitNamesAPluginAFragmentNeeds(t *testing.T) {
+	e := setup(t)
+	e.publish(t, "0.7.0")
+	e.publishFragment(t, "2.0.0", "^0.8") // the project requires ^0.7
+	e.withFragments("^2")
+	if out := e.expect(t, 1, "init"); !strings.Contains(out, "0.7.0") || !strings.Contains(out, "^0.8") {
+		t.Fatalf("init with a fragment the pinned plugin cannot serve: %s", out)
+	}
 }
 
 func TestTheCommandsTogether(t *testing.T) {
