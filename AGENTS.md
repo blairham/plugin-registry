@@ -34,7 +34,7 @@ being built.
 | `publish` | One release: push the index, refuse a different re-push, sign (keyless in CI, or a dev key), attach; resumable after a signing failure |
 | `devconfig` | The user's dev file (`$XDG_CONFIG_HOME/<host>/dev.yaml`): overrides and trusted dev keys |
 | `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, `Mirror`, `Prune`, `LoadDev`, mirrors, trust, compatibility; `EnsureFragments`, `UpdateFragments`, `Fragment`, and the check that a project requires its fragments' plugins |
-| `hostcmd` | The shared commands (hashicorp/cli): init, update, `<group> list/search/path/mirror`, cache prune, dev link/unlink/list/trust |
+| `hostcmd` | The shared commands (hashicorp/cli): init, update, `<group> list/search/path/mirror`, cache prune, dev link/unlink/list/trust; init and update pin a host's fragments when `Options.Fragments` is set |
 | `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `publish fragment`, `index build`, `dev keygen` |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |
 
