@@ -681,6 +681,78 @@ What this module owes them is small and stays generic:
 
 The module knows nothing of inputs, layers or rendering.
 
+### The artifact
+
+A fragment version is one OCI **image manifest**, not an index: config
+`application/vnd.blairham.fragment.config.v1+json`, and one layer,
+`application/vnd.blairham.fragment.content.v1.tar`, holding the fragment's files. Only a renderer
+reads the layer. The config is everything a host reads:
+
+```json
+{
+  "name": "kafka",
+  "version": "2.1.0",
+  "schema": 1,
+  "requires": {
+    "fragments": {"zk": {"from": "kind-compose/fragment/zookeeper", "version": "^3"}},
+    "plugins": {"kind-compose/provider/kind-aws": "^0.9"}
+  }
+}
+```
+
+- A three-segment `from` takes the requiring fragment's registry and namespace, since a fragment
+  usually requires its publisher's own fragments. A short plugin address takes the host's namespace,
+  where its plugins are published.
+- `plugin-registry publish fragment` pushes and signs one version, with the same keyless or dev-key
+  signing and the same resume-after-a-failed-signature rule as `publish`. The signature is over the
+  manifest, from the release tag.
+- `index build` lists a fragment the catalog names with its manifest digest and no platforms.
+
+### The lock
+
+```yaml
+fragments:
+  ghcr.io/acme/kind-compose/fragment/zookeeper:
+    version: 3.1.0
+    digest: sha256:…            # the manifest
+    requiredBy:
+      project#coord: "^3"
+      ghcr.io/acme/kind-compose/fragment/kafka#zk: "~3.1.0"
+    signer: {issuer: …, identity: …}
+```
+
+- `requiredBy` records every requirement on the pin, keyed `<requirer>#<name>`: `project` and the
+  instance name for the project's own, or the requiring fragment's address and the name it gives the
+  dependency. Every constraint allows `version`, and the lock is refused if one does not.
+- A lock with no fragments has no `fragments:` key, so no existing lock changed.
+- **Frozen mode** refuses any difference from what resolution would produce: a missing pin, a pin a
+  requirement no longer allows, a changed `requiredBy`, or a pin nothing requires any more.
+
+### Resolution
+
+`Host.EnsureFragments` takes the project's instances (name, address, constraint):
+
+1. **A backtracking search.** Fragments are chosen one address at a time, in address order. Each
+   address's candidates are its pin first, if the run keeps pins (`EnsureFragments`) and every
+   requirement allows it, and then every other version every requirement allows that the index has
+   not yanked, newest first. The registry is read only once the pin has failed, so a project whose
+   pins still answer resolves without opening a source. Choosing a version adds its requirements; a
+   choice that rules out an earlier one is undone and the next candidate tried, back up to the
+   earliest choice. So when a newer kafka needs a zookeeper the project forbids, an older kafka is
+   tried. If an answer exists, it is found, and it prefers pins and then newer versions in address
+   order. A graph with no answer is an error naming every requirement on the first fragment found
+   with no version left. The search gives up after trying 10,000 versions. A cycle (two fragments
+   requiring each other) is fine, since a fragment already chosen is checked, not chosen again.
+2. **Every new pin is verified,** with the same trust policies as plugins, and refused on a moved tag
+   or a digest the index disagrees with.
+3. **The lock's fragments are replaced** with exactly the resolved set. A pin nothing requires any
+   more is removed and reported.
+4. **Files are fetched** for every pin, so a pinned project renders offline. `cache prune` keeps
+   every blob a fragment pin names.
+5. **Plugins are checked.** Each `requires.plugins` entry must be among the project's requirements,
+   and its pin, if it has one, must be a version the fragment allows. Every unmet one is reported in
+   one `ErrFragmentPlugins` error, after the lock is written.
+
 ## Measured facts
 
 Measured 2026-12-18 with anonymous requests only:

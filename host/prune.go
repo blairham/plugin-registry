@@ -137,6 +137,9 @@ func (h *Host) Prune(ctx context.Context) ([]digest.Digest, error) {
 					keepManifest(c, digest.Digest(m), keep)
 				}
 			}
+			for _, e := range l.Fragments {
+				keepManifest(c, e.Digest, keep)
+			}
 		}
 		return alive
 	})

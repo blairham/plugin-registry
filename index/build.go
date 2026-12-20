@@ -126,19 +126,15 @@ func buildPlugin(ctx context.Context, a address.Address, src source.Source, e En
 		if perr != nil {
 			continue // not a version tag: an attachment or something else
 		}
-		idx, ierr := artifact.Inspect(ctx, src, t)
+		r, ierr := release(ctx, a, src, t)
 		if ierr != nil {
 			return Plugin{}, fmt.Errorf("%s: %w", t, ierr)
 		}
-		if old, ok := prev.Release(a, v); ok && old.Digest != idx.Digest {
-			return Plugin{}, fmt.Errorf("%w: %s was %s and is now %s", ErrMovedTag, t, old.Digest, idx.Digest)
+		if old, ok := prev.Release(a, v); ok && old.Digest != r.Digest {
+			return Plugin{}, fmt.Errorf("%w: %s was %s and is now %s", ErrMovedTag, t, old.Digest, r.Digest)
 		}
-		p.Versions[t] = Release{
-			Digest:     idx.Digest,
-			Platforms:  slices.Sorted(maps.Keys(idx.Platforms)),
-			Yanked:     e.Yanked[t],
-			Deprecated: e.Deprecated[t],
-		}
+		r.Yanked, r.Deprecated = e.Yanked[t], e.Deprecated[t]
+		p.Versions[t] = r
 	}
 	// A version prev knew that the registry no longer lists stays: the digest
 	// is still what that version was, and a lock may pin it.
@@ -152,6 +148,26 @@ func buildPlugin(ctx context.Context, a address.Address, src source.Source, e En
 	}
 	return p, nil
 }
+
+// release reads one published version: a plugin's image index, or a
+// fragment's single manifest, which covers every platform and so lists none.
+func release(ctx context.Context, a address.Address, src source.Source, tag string) (Release, error) {
+	if a.Kind == FragmentKind {
+		d, err := artifact.ResolveFragment(ctx, src, tag)
+		if err != nil {
+			return Release{}, err
+		}
+		return Release{Digest: d, Platforms: []string{}}, nil
+	}
+	idx, err := artifact.Inspect(ctx, src, tag)
+	if err != nil {
+		return Release{}, err
+	}
+	return Release{Digest: idx.Digest, Platforms: slices.Sorted(maps.Keys(idx.Platforms))}, nil
+}
+
+// FragmentKind is the address kind whose artifacts are fragments.
+const FragmentKind = "fragment"
 
 func (d *Document) plugin(k string) (Plugin, bool) {
 	if d == nil {

@@ -40,9 +40,29 @@ var ErrInvalid = errors.New("invalid lock file")
 
 // Lock is the whole file.
 type Lock struct {
-	Plugins   map[string]Entry `yaml:"plugins"`
-	Platforms []string         `yaml:"platforms"`
-	Version   int              `yaml:"version"`
+	Plugins map[string]Entry `yaml:"plugins"`
+	// Fragments pins every fragment the project uses, directly or through
+	// another fragment. Absent from a lock that pins none, so adding fragments
+	// to this format changed no existing lock.
+	Fragments map[string]FragmentEntry `yaml:"fragments,omitempty"`
+	Platforms []string                 `yaml:"platforms"`
+	Version   int                      `yaml:"version"`
+}
+
+// ProjectRequirer is the requirer a project's own fragment requirements are
+// recorded under in FragmentEntry.RequiredBy: "project#<instance>".
+const ProjectRequirer = "project"
+
+// FragmentEntry pins one fragment. A fragment is one manifest for every
+// platform, so it has a single digest.
+type FragmentEntry struct {
+	// RequiredBy maps each requirement, "<requirer>#<name>", to its
+	// constraint. The requirer is ProjectRequirer or the requiring fragment's
+	// address. Every constraint allows Version: that is the one-version rule.
+	RequiredBy map[string]string `yaml:"requiredBy"`
+	Version    string            `yaml:"version"`
+	Digest     digest.Digest     `yaml:"digest"` // the manifest
+	Signer     Signer            `yaml:"signer"`
 }
 
 // Entry pins one plugin.
@@ -131,6 +151,38 @@ func (l *Lock) Validate() error {
 			if _, err := digest.Parse(d); err != nil {
 				return fmt.Errorf("%w: %s %s: %w", ErrInvalid, addr, p, err)
 			}
+		}
+	}
+	for addr, e := range l.Fragments {
+		if err := e.validate(); err != nil {
+			return fmt.Errorf("%w: fragment %s: %w", ErrInvalid, addr, err)
+		}
+	}
+	return nil
+}
+
+func (e FragmentEntry) validate() error {
+	v, err := version.Parse(e.Version)
+	if err != nil {
+		return err
+	}
+	if _, err := digest.Parse(string(e.Digest)); err != nil {
+		return err
+	}
+	if len(e.RequiredBy) == 0 {
+		return errors.New("required by nothing")
+	}
+	for by, s := range e.RequiredBy {
+		requirer, name, ok := strings.Cut(by, "#")
+		if !ok || requirer == "" || name == "" {
+			return fmt.Errorf("requiredBy %q: want <requirer>#<name>", by)
+		}
+		c, err := version.ParseConstraint(s)
+		if err != nil {
+			return fmt.Errorf("requiredBy %s: %w", by, err)
+		}
+		if !c.Allows(v) {
+			return fmt.Errorf("requiredBy %s: %s does not allow %s", by, s, e.Version)
 		}
 	}
 	return nil
