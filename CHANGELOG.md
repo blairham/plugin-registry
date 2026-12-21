@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/blairham/plugin-registry/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### Added
+
+* a fragment may be signed at its own tag, by publish-fragment.yml ([#19](https://github.com/blairham/plugin-registry/issues/19)) ([d67256d](https://github.com/blairham/plugin-registry/commit/d67256d44cca7ac0a59cb7c310a1e48a9d1d30a5))
+
 ## [0.3.0](https://github.com/blairham/plugin-registry/compare/v0.2.0...v0.3.0) (2026-12-20)
 
 
