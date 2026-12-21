@@ -60,3 +60,6 @@ ghcr.io; it is skipped otherwise.
 - A plugin is published by `publish-plugin.yml` in its own repository, on the release's `published`
   event, so its signature carries `@refs/tags/v<version>`. It cannot be a reusable workflow here:
   the certificate would then name this repository's workflow and ref instead.
+- A fragment is published the same way, by `publish-plugin.yml` or `publish-fragment.yml`, at either
+  its repository's `v<version>` tag or its own `<name>/v<version>` (`signature.TagRefs`; the
+  default trust's `FragmentIdentity`). A plugin is accepted only from `publish-plugin.yml` at `v<version>`.

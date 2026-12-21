@@ -92,7 +92,7 @@ func TestKeyless(t *testing.T) {
 			if perr != nil {
 				t.Fatal(perr)
 			}
-			s, err := v.verifyEntity(e, a.Namespace, TagRef(ver), sum[:]) //nolint:govet // the subtest's own err
+			s, err := v.verifyEntity(e, a.Namespace, signedFor(TagRef(ver)), sum[:]) //nolint:govet // the subtest's own err
 
 			if tt.want == "" {
 				if err != nil {
@@ -119,7 +119,131 @@ func TestKeyless(t *testing.T) {
 	}
 	other, _ := address.Parse("chaos-lab/provider/kind-compose", address.Defaults{Namespace: "someone"})
 	ver, _ := version.Parse("0.7.0")
-	if _, err := v.verifyEntity(e, other.Namespace, TagRef(ver), sum[:]); err == nil {
+	if _, err := v.verifyEntity(e, other.Namespace, signedFor(TagRef(ver)), sum[:]); err == nil {
 		t.Fatal("a signature was accepted for a namespace with no trust policy")
+	}
+}
+
+// TestKeylessFragment: a fragment may be signed from its own tag,
+// "<name>/v<version>", and by the policy's fragment identity; a plugin keeps
+// its repository's tag and the plugin identity only.
+func TestKeylessFragment(t *testing.T) {
+	vs, err := ca.NewVirtualSigstore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`)
+	sum := sha256.Sum256(manifest)
+	repo := `^https://github\.com/acme/[^/]+/\.github/workflows/`
+	v := &Verifier{Root: vs, Policies: []Policy{{
+		Namespace:        "acme",
+		Issuer:           issuer,
+		Identity:         repo + `publish-plugin\.yml@refs/tags/v`,
+		FragmentIdentity: repo + `publish-(plugin|fragment)\.yml@refs/tags/`,
+	}}}
+	kafka, err := address.Parse("kind-compose/fragment/kafka", address.Defaults{Namespace: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := address.Parse("kind-compose/source/kafka", address.Defaults{Namespace: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		fragmentFlow = "https://github.com/acme/fragments/.github/workflows/publish-fragment.yml"
+		pluginFlow   = "https://github.com/acme/fragments/.github/workflows/publish-plugin.yml"
+	)
+	tests := []struct {
+		name, identity, version, want string // want "" means accepted
+		addr                          address.Address
+	}{
+		{name: "its own tag", addr: kafka, identity: fragmentFlow + "@refs/tags/kafka/v3.7.1", version: "3.7.1"},
+		{name: "its repository's tag", addr: kafka, identity: fragmentFlow + "@refs/tags/v0.2.0", version: "0.2.0"},
+		{
+			name: "the plugin workflow at its own tag", addr: kafka,
+			identity: pluginFlow + "@refs/tags/kafka/v3.7.1", version: "3.7.1",
+		},
+		{
+			name: "another fragment's tag", addr: kafka, identity: fragmentFlow + "@refs/tags/zookeeper/v3.7.1",
+			version: "3.7.1", want: "not from refs/tags/v3.7.1 or refs/tags/kafka/v3.7.1",
+		},
+		{
+			name: "its own tag, another version", addr: kafka, identity: fragmentFlow + "@refs/tags/kafka/v3.7.0",
+			version: "3.7.1", want: "not from",
+		},
+		{
+			name: "a plugin at a prefixed tag", addr: plugin, identity: pluginFlow + "@refs/tags/kafka/v3.7.1",
+			version: "3.7.1", want: "SAN",
+		},
+		{
+			name: "a plugin by the fragment workflow", addr: plugin, identity: fragmentFlow + "@refs/tags/v3.7.1",
+			version: "3.7.1", want: "SAN",
+		},
+		{
+			name: "a fragment from a branch", addr: kafka, identity: fragmentFlow + "@refs/heads/main",
+			version: "3.7.1", want: "SAN",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, serr := vs.Sign(tt.identity, issuer, manifest)
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			ver, perr := version.Parse(tt.version)
+			if perr != nil {
+				t.Fatal(perr)
+			}
+			want := wanted{refs: TagRefs(tt.addr, ver), fragment: tt.addr.Kind == FragmentKind}
+			s, verr := v.verifyEntity(e, "acme", want, sum[:])
+			if tt.want == "" {
+				if verr != nil {
+					t.Fatalf("refused: %v", verr)
+				}
+				if s.Identity != tt.identity {
+					t.Fatalf("signer = %+v", s)
+				}
+				return
+			}
+			if verr == nil {
+				t.Fatalf("accepted %+v; want a refusal mentioning %q", s, tt.want)
+			}
+			if !strings.Contains(verr.Error(), tt.want) {
+				t.Fatalf("refused for %v; want a reason mentioning %q", verr, tt.want)
+			}
+		})
+	}
+}
+
+// TestKeylessPluginTag: under a policy whose identity accepts any tag, a
+// plugin is still refused at a fragment-style tag. The tag is checked by the
+// code, not only by the default identity.
+func TestKeylessPluginTag(t *testing.T) {
+	vs, err := ca.NewVirtualSigstore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := []byte(`{"schemaVersion":2}`)
+	sum := sha256.Sum256(index)
+	v := &Verifier{Root: vs, Policies: []Policy{{
+		Namespace: "acme",
+		Issuer:    issuer,
+		Identity:  `^https://github\.com/acme/[^/]+/\.github/workflows/release\.yml@refs/tags/`,
+	}}}
+	plugin, err := address.Parse("kind-compose/source/kafka", address.Defaults{Namespace: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver, err := version.Parse("3.7.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := vs.Sign(workflow+"@refs/tags/kafka/v3.7.1", issuer, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = v.verifyEntity(e, "acme", wanted{refs: TagRefs(plugin, ver)}, sum[:])
+	if err == nil || !strings.Contains(err.Error(), "not from refs/tags/v3.7.1") {
+		t.Fatalf("a plugin signed at a fragment's tag: %v", err)
 	}
 }
