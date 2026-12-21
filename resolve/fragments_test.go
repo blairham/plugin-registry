@@ -384,3 +384,28 @@ func TestFragmentFilesInstallOffline(t *testing.T) {
 		t.Fatalf("offline: %v", err)
 	}
 }
+
+// A fragment's next version, signed by the same workflow from its own tag, is
+// no signer change (#21); one from another workflow is.
+func TestFragmentsUpdateWithinOneWorkflowKeepsTheSigner(t *testing.T) {
+	for next, want := range map[string]bool{
+		"https://github.com/acme/f/.github/workflows/publish-fragment.yml": false,
+		"https://github.com/acme/f/.github/workflows/other.yml":            true,
+	} {
+		f := newFragments(t)
+		v := f.r.Verifier.(*fakeVerifier) //nolint:forcetypeassert // newFragments' own
+		v.identity, v.tagged = "https://github.com/acme/f/.github/workflows/publish-fragment.yml", true
+		f.publish(t, "redis", "1.0.0", nil, nil)
+		l := lock.New(linux.String())
+		roots := []resolve.FragmentRequirement{use(t, "cache", "redis", "^1")}
+		if _, err := f.r.EnsureFragments(t.Context(), l, roots, false); err != nil {
+			t.Fatal(err)
+		}
+		f.publish(t, "redis", "1.1.0", nil, nil)
+		v.identity = next
+		res, err := f.r.UpdateFragments(t.Context(), l, roots, nil)
+		if err != nil || len(res.Changes) != 1 || res.Changes[0].SignerChanged != want {
+			t.Errorf("%s: Update = %v, %v; want a signer change %v", next, res.Changes, err, want)
+		}
+	}
+}

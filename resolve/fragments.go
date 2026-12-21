@@ -580,7 +580,7 @@ func (run *fragmentRun) commit(
 			c := Change{Address: k, To: e.Version, Notice: adv.Deprecated}
 			if had {
 				c.From = old.Version
-				c.SignerChanged = old.Signer != e.Signer
+				c.SignerChanged = !old.Signer.SameAs(e.Signer)
 			}
 			changes = append(changes, c)
 		}
