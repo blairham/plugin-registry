@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/blairham/plugin-registry/compare/v0.4.0...v0.4.1) (2026-12-21)
+
+
+### Fixed
+
+* **resolve:** a new version from the same workflow is no signer change ([#22](https://github.com/blairham/plugin-registry/issues/22)) ([4d08ad2](https://github.com/blairham/plugin-registry/commit/4d08ad29a8ad53aaa22075fe0bddcf287c8b37ff))
+
 ## [0.4.0](https://github.com/blairham/plugin-registry/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
