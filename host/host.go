@@ -52,15 +52,23 @@ type Trust struct {
 	Namespace string `yaml:"namespace"`
 	Issuer    string `yaml:"issuer"`
 	Identity  string `yaml:"identity"`
+	// FragmentIdentity is matched instead of Identity for a fragment; empty
+	// means Identity.
+	FragmentIdentity string `yaml:"fragmentIdentity,omitempty"`
 }
 
-// DefaultTrust trusts the plugin publishing workflow (publish-plugin.yml) of
-// the namespace's own repositories, run on a release tag.
+// DefaultTrust trusts the namespace's own repositories, run on a release tag:
+// their plugin publishing workflow (publish-plugin.yml) for a plugin, and that
+// or their fragment publishing workflow (publish-fragment.yml) for a fragment.
+// The tag a version must be signed from is checked as well (signature.TagRefs),
+// so the identities end at the tag's prefix.
 func DefaultTrust(namespace string) Trust {
+	repo := `^https://github\.com/` + namespace + `/[^/]+/\.github/workflows/`
 	return Trust{
-		Namespace: namespace,
-		Issuer:    GitHubActionsIssuer,
-		Identity:  `^https://github\.com/` + namespace + `/[^/]+/\.github/workflows/publish-plugin\.yml@refs/tags/v`,
+		Namespace:        namespace,
+		Issuer:           GitHubActionsIssuer,
+		Identity:         repo + `publish-plugin\.yml@refs/tags/v`,
+		FragmentIdentity: repo + `publish-(plugin|fragment)\.yml@refs/tags/`,
 	}
 }
 

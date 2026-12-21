@@ -361,9 +361,14 @@ trust:
   - namespace: blairham
     issuer: https://token.actions.githubusercontent.com
     identity: ^https://github\.com/blairham/[^/]+/\.github/workflows/publish-plugin\.yml@refs/tags/v
+    # optional: matched instead of identity for a fragment
+    fragmentIdentity: ^https://github\.com/blairham/[^/]+/\.github/workflows/publish-(plugin|fragment)\.yml@refs/tags/
 ```
 
-The default trust is the host's own namespace. A plugin from any other namespace must be trusted
+The default trust is the host's own namespace, with both identities as above: a plugin must come
+from `publish-plugin.yml`, and a fragment from that or `publish-fragment.yml`, so a repository that
+ships only fragments need not name its workflow after plugins. An entry without `fragmentIdentity`
+holds fragments to `identity`. A plugin from any other namespace must be trusted
 explicitly; resolving one that is not is an error, not a prompt.
 
 ### Signatures
@@ -395,8 +400,11 @@ as community discussion #181783). So nothing here relies on tags staying put.
 2. **`update` refuses a moved tag.** If a version already in the lock now resolves to a different
    digest, `update` stops and prints both digests instead of taking the new one.
 3. **A first resolve checks provenance.** The signing certificate must name the expected repository
-   and a ref of exactly `refs/tags/v<version>`. A digest signed by another workflow, from a branch,
-   or for a different version is refused.
+   and a ref of exactly `refs/tags/v<version>`, or, for a fragment, `refs/tags/<name>/v<version>`
+   (Go's convention for a module in a subdirectory), so one repository can publish several
+   fragments, each with its own versions. A digest signed by another workflow, from a branch, for a
+   different version, or, for a fragment, at another fragment's tag is refused. A plugin is never
+   accepted at a prefixed tag.
 4. **Two digests for one version are caught.** `update` checks the transparency log and the index for
    a second digest signed for the same version, and refuses the version if it finds one.
 
@@ -705,7 +713,10 @@ reads the layer. The config is everything a host reads:
   where its plugins are published.
 - `plugin-registry publish fragment` pushes and signs one version, with the same keyless or dev-key
   signing and the same resume-after-a-failed-signature rule as `publish`. The signature is over the
-  manifest, from the release tag.
+  manifest, from the release tag: the repository's `v<version>`, so the fragment versions with its
+  repository, or its own `<name>/v<version>`, so it versions alone. A workflow named
+  `publish-fragment.yml` may sign it. Moving a fragment from one to the other changes its signer,
+  which `update` shows like any signer change.
 - `index build` lists a fragment the catalog names with its manifest digest and no platforms.
 
 ### The lock
