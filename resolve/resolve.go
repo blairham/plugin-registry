@@ -290,7 +290,7 @@ func (r *Resolver) resolveOne(ctx context.Context, l *lock.Lock, q Requirement) 
 	c := Change{Address: key, To: e.Version, Notice: adv.Deprecated}
 	if had {
 		c.From = old.Version
-		c.SignerChanged = old.Signer != e.Signer
+		c.SignerChanged = !old.Signer.SameAs(e.Signer)
 	}
 	return c, true, nil
 }

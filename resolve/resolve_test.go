@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -30,19 +31,26 @@ var (
 type fakeVerifier struct {
 	identity string
 	refuse   bool
+	// tagged signs each version from its own tag, as a release workflow
+	// does: the identity gets @refs/tags/v<version>.
+	tagged bool
 }
 
 func (f *fakeVerifier) Verify(
-	context.Context,
-	source.Source,
-	address.Address,
-	version.Version,
-	digest.Digest,
+	_ context.Context,
+	_ source.Source,
+	_ address.Address,
+	v version.Version,
+	_ digest.Digest,
 ) (lock.Signer, error) {
 	if f.refuse {
 		return lock.Signer{}, errors.New("signature does not verify")
 	}
-	return lock.Signer{Issuer: "https://issuer.example.dev", Identity: f.identity}, nil
+	id := f.identity
+	if f.tagged {
+		id += "@refs/tags/v" + v.String()
+	}
+	return lock.Signer{Issuer: "https://issuer.example.dev", Identity: id}, nil
 }
 
 type fixture struct {
@@ -251,5 +259,38 @@ func TestInstallOfflineAfterFirstUse(t *testing.T) {
 	other, _ := address.Parse("chaos-lab/provider/k3s", address.Defaults{Namespace: "acme"})
 	if _, err := f.r.Install(t.Context(), l, other, mac); !errors.Is(err, resolve.ErrNotLocked) {
 		t.Fatalf("Install(unlocked) = %v; want ErrNotLocked", err)
+	}
+}
+
+// A new version from the same workflow is signed from its own tag, which is
+// no signer change (#21); the same upgrade from another workflow is.
+func TestUpdateWithinOneWorkflowKeepsTheSigner(t *testing.T) {
+	for _, tc := range []struct {
+		next string
+		want bool
+	}{
+		{"https://github.com/acme/p/.github/workflows/publish-plugin.yml", false},
+		{"https://github.com/acme/p/.github/workflows/other.yml", true},
+		{"https://github.com/evil/p/.github/workflows/publish-plugin.yml", true},
+	} {
+		f := newFixture(t)
+		f.verifier.identity, f.verifier.tagged = "https://github.com/acme/p/.github/workflows/publish-plugin.yml", true
+		f.publish(t, "0.7.0", linux)
+		l := lock.New(linux.String())
+		if _, err := f.r.Ensure(t.Context(), l, f.req(t, "^0.7"), false); err != nil {
+			t.Fatal(err)
+		}
+		f.publish(t, "0.7.1", linux)
+		f.verifier.identity = tc.next
+		changes, err := f.r.Update(t.Context(), l, f.req(t, "^0.7"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(changes) != 1 || changes[0].SignerChanged != tc.want {
+			t.Errorf("%s: changes = %v; want a signer change %v", tc.next, changes, tc.want)
+		}
+		if got := l.Plugins[changes[0].Address].Signer.Identity; !strings.HasSuffix(got, "@refs/tags/v0.7.1") {
+			t.Errorf("the lock records %q, not the new version's signer", got)
+		}
 	}
 }

@@ -294,7 +294,10 @@ plugins:
 - Every platform's manifest digest is pinned, so a lock written on a Mac verifies on Linux CI without
   a second step.
 - The signer is recorded. `update` reports a signer change as prominently as a version change,
-  because a different publisher is a different thing even at the same version.
+  because a different publisher is a different thing even at the same version. A signer is its
+  issuer and its workflow, the identity without its `@<ref>`, and the kind of tag it signed from:
+  the ref itself is each version's own tag, so it changes with every version and is no change of
+  signer, but a move from `v<version>` to `<name>/v<version>` (or to a branch) is.
 - `update` prunes entries that nothing requires.
 
 ## The plugin directory

@@ -80,6 +80,38 @@ type Signer struct {
 	Identity string `yaml:"identity"`
 }
 
+// SameAs reports whether s is the signer o was, across versions: the same
+// issuer and the same workflow (the identity without its @<ref>), from the same
+// kind of ref. The ref itself is each version's own tag by design, so a new
+// version always has a new one; what matters is a different repository or
+// workflow, or a move between kinds of tag (v<version> to <name>/v<version>).
+func (s Signer) SameAs(o Signer) bool {
+	id, ref := splitRef(s.Identity)
+	oid, oref := splitRef(o.Identity)
+	return s.Issuer == o.Issuer && id == oid && refKind(ref) == refKind(oref)
+}
+
+// splitRef splits a workflow identity at its last @: the workflow, and the
+// ref it ran from. An identity with no @ is all workflow.
+func splitRef(identity string) (workflow, ref string) {
+	if i := strings.LastIndex(identity, "@"); i >= 0 {
+		return identity[:i], identity[i+1:]
+	}
+	return identity, ""
+}
+
+// refKind is a ref without the version it ends in: refs/tags/v1.2.3 is
+// refs/tags/, refs/tags/kind-fragments/v1.2.3 is refs/tags/kind-fragments/. A
+// ref that ends in no version is its own kind.
+func refKind(ref string) string {
+	i := strings.LastIndex(ref, "/")
+	last := ref[i+1:]
+	if len(last) > 1 && last[0] == 'v' && last[1] >= '0' && last[1] <= '9' {
+		return ref[:i+1]
+	}
+	return ref
+}
+
 // New returns an empty lock for the given platforms.
 func New(platforms ...string) *Lock {
 	l := &Lock{Version: FormatVersion, Plugins: map[string]Entry{}}

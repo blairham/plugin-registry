@@ -160,3 +160,40 @@ func TestUpdateWritesNothingOnError(t *testing.T) {
 		t.Fatalf("a failed update wrote the lock: %v", err)
 	}
 }
+
+func TestSignerSameAs(t *testing.T) {
+	const wf = "https://github.com/acme/p/.github/workflows/publish-plugin.yml"
+	iss := "https://token.actions.githubusercontent.com"
+	s := lock.Signer{Issuer: iss, Identity: wf + "@refs/tags/v0.1.0"}
+	for _, tc := range []struct {
+		o    lock.Signer
+		same bool
+	}{
+		{lock.Signer{Issuer: iss, Identity: wf + "@refs/tags/v0.2.0"}, true},
+		{lock.Signer{Issuer: iss, Identity: wf + "@refs/tags/v0.1.0"}, true},
+		{lock.Signer{Issuer: "https://other.example", Identity: wf + "@refs/tags/v0.2.0"}, false},
+		{lock.Signer{Issuer: iss, Identity: "https://github.com/acme/p/.github/workflows/x.yml@refs/tags/v0.2.0"}, false},
+		{lock.Signer{Issuer: iss, Identity: "https://github.com/evil/p/.github/workflows/publish-plugin.yml@refs/tags/v0.2.0"}, false},
+		{lock.Signer{Issuer: iss, Identity: wf + "@refs/tags/fragments/v0.2.0"}, false},
+		{lock.Signer{Issuer: iss, Identity: wf + "@refs/heads/main"}, false},
+		{lock.Signer{Issuer: iss, Identity: wf}, false},
+		{lock.Signer{Issuer: iss, Identity: wf + "@refs/heads/vendor"}, false},
+	} {
+		if got := s.SameAs(tc.o); got != tc.same {
+			t.Errorf("%s vs %s: %v, want %v", s.Identity, tc.o.Identity, got, tc.same)
+		}
+	}
+	f := lock.Signer{Issuer: iss, Identity: wf + "@refs/tags/fragments/v0.1.0"}
+	if !f.SameAs(lock.Signer{Issuer: iss, Identity: wf + "@refs/tags/fragments/v0.3.1"}) {
+		t.Error("a fragment's next version under the same tag prefix is a new signer")
+	}
+}
+
+// A branch is its own kind of ref, even one that starts with a v.
+func TestSignerBranchesAreNotVersions(t *testing.T) {
+	const id = "https://github.com/acme/p/.github/workflows/w.yml@refs/heads/"
+	a, b := lock.Signer{Identity: id + "vendor"}, lock.Signer{Identity: id + "victory"}
+	if a.SameAs(b) {
+		t.Error("two branches are one kind of ref")
+	}
+}
