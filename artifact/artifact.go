@@ -20,15 +20,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	ocidigest "github.com/opencontainers/go-digest"
 	"github.com/opencontainers/image-spec/specs-go"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
+	"oras.land/oras-go/v2/registry"
+	"oras.land/oras-go/v2/registry/remote/errcode"
 
 	"github.com/blairham/plugin-registry/cache"
 	"github.com/blairham/plugin-registry/digest"
@@ -167,10 +171,51 @@ func Publish(
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
-	if err := dst.Tag(ctx, id, base.Version); err != nil {
-		return ocispec.Descriptor{}, fmt.Errorf("tagging %s: %w", base.Version, err)
+	if err := tag(ctx, dst, id, ib, base.Version); err != nil {
+		return ocispec.Descriptor{}, err
 	}
 	return id, nil
+}
+
+// tagWait is how long tag waits before each retry (export_test.go shortens it).
+var tagWait = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+
+// tag points ref (a version) at the manifest d, whose bytes are b.
+//
+// A registry pushes the manifest again under the tag (PushReference) rather
+// than tagging it (Tag): oras's Tag first reads the manifest back by digest,
+// and ghcr answered that read with 404 for an index it had just accepted
+// (#24; three releases on 2026-12-22, each fine on a re-run). A not-found
+// answer is still retried, after tagWait, in case the push lags too.
+func tag(ctx context.Context, dst source.Target, d ocispec.Descriptor, b []byte, ref string) error {
+	for i := 0; ; i++ {
+		var err error
+		if rp, ok := dst.(registry.ReferencePusher); ok {
+			err = rp.PushReference(ctx, d, bytes.NewReader(b), ref)
+		} else {
+			err = dst.Tag(ctx, d, ref)
+		}
+		if err == nil {
+			return nil
+		}
+		if !notFound(err) || i == len(tagWait) {
+			return fmt.Errorf("tagging %s: %s: %w", ref, d.Digest, err)
+		}
+		t := time.NewTimer(tagWait[i])
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return fmt.Errorf("tagging %s: %w", ref, ctx.Err())
+		case <-t.C:
+		}
+	}
+}
+
+// notFound reports a registry's 404, which oras returns as errdef.ErrNotFound
+// from a read and as an error response from a write.
+func notFound(err error) bool {
+	var resp *errcode.ErrorResponse
+	return errors.Is(err, errdef.ErrNotFound) || errors.As(err, &resp) && resp.StatusCode == http.StatusNotFound
 }
 
 func push(ctx context.Context, dst source.Target, mediaType string, b []byte) (ocispec.Descriptor, error) {

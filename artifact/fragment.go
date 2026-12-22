@@ -135,8 +135,8 @@ func PublishFragment(
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
-	if err := dst.Tag(ctx, md, cfg.Version); err != nil {
-		return ocispec.Descriptor{}, fmt.Errorf("tagging %s: %w", cfg.Version, err)
+	if err := tag(ctx, dst, md, mb, cfg.Version); err != nil {
+		return ocispec.Descriptor{}, err
 	}
 	return md, nil
 }

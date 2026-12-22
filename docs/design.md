@@ -783,6 +783,7 @@ Measured 2026-12-18 with anonymous requests only:
 | OCI referrers API | Not served (404 `MANIFEST_UNKNOWN` for an existing subject); the cosign tag convention works |
 | Custom config media types | Accepted and served anonymously (Helm charts, Flux artifacts) |
 | Package visibility by API | Not possible; the package settings page only |
+| Read after write | Not guaranteed: a manifest read by digest just after its push can be a 404 (three publishes in CI on 2026-12-22, each fine on a re-run). So a publish tags by pushing the manifest again under the tag (`PushReference`), never by reading it back (oras's `Tag`), and retries a 404 four times over 15s (#24) |
 
 ## Open questions
 
