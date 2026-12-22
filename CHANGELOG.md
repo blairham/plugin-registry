@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/blairham/plugin-registry/compare/v0.4.1...v0.4.2) (2026-12-22)
+
+
+### Fixed
+
+* **artifact:** tag by pushing the manifest, and retry a registry 404 ([#25](https://github.com/blairham/plugin-registry/issues/25)) ([9ead217](https://github.com/blairham/plugin-registry/commit/9ead217717802279a05815660e9e2b9577487fa5)), closes [#24](https://github.com/blairham/plugin-registry/issues/24)
+
 ## [0.4.1](https://github.com/blairham/plugin-registry/compare/v0.4.0...v0.4.1) (2026-12-21)
 
 
