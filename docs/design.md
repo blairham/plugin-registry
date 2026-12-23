@@ -1,9 +1,12 @@
 # Design: a plugin registry for chaos-lab and kind-compose
 
-**Status:** DRAFT, for review. Nothing here is implemented.
+**Status:** built, and released since v0.0.0 (v0.4.2 is current). Steps 1 to 5 of *Phase 1: the plan*
+are done, and so are fragments (see *Fragments*). Step 6, moving kind-compose-provider and k3s-provider
+onto a kind-aws target, is in progress in those repositories. The *Open questions* are still open,
+except the kind-aws target contract, which kind-compose's `docs/design-target-providers.md` answers.
 **Applies to:** chaos-lab and kind-compose (the hosts), and the plugins they run:
 kind-compose-provider, k3s-provider, chaos-lab scenarios and extensions, and kind-aws.
-**Code (planned):** this repository, as one Go module that both hosts import.
+**Code:** this repository, as one Go module that both hosts import.
 
 ## Summary
 
@@ -792,4 +795,5 @@ Measured 2026-12-18 with anonymous requests only:
 - **GHCR's anonymous pull limit** is undocumented. If it is ever hit, the mitigations above are the
   answer, not a change of registry.
 - **The kind-aws target contract,** in full: the calls, the descriptions it returns, and the
-  ownership and teardown state it records in the cluster.
+  ownership and teardown state it records in the cluster. Answered: kind-compose's
+  `docs/design-target-providers.md`, built in kind-compose 0.6.0 and served by kind-aws.

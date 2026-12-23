@@ -10,7 +10,14 @@ built from:
 
 Both are OCI artifacts, pinned by digest in a lock file, and resolved offline once pinned.
 
-Status: design. See [docs/design.md](docs/design.md). There is no code yet.
+Status: in use. This repository is the Go module chaos-lab and kind-compose host plugins with
+(`host`, `hostcmd`), and the one every plugin publishes with (`publish`, `cmd/plugin-registry`):
+addresses and versions (`address`, `version`), resolution and the lock (`resolve`, `lock`), the
+digest-keyed cache (`cache`), signatures (`signature`, `trustroot`), sources and mirrors (`source`),
+developer mode (`devconfig`) and the signed plugin index (`index`, built by `.github/workflows/index.yml`
+from `catalog.yaml`). Published plugins include kind-compose's kind-aws provider, the kind-fragments
+source plugin and its fragments, and chaos-lab's providers. The design, with what is still open, is
+[docs/design.md](docs/design.md).
 
 ## License
 

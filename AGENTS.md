@@ -7,7 +7,7 @@ applies too; this file wins on conflict.
 
 A shared Go module that chaos-lab and kind-compose import to resolve, verify, pin and cache their
 plugins, distributed as OCI artifacts on public GHCR. The design is in `docs/design.md`; Phase 1 is
-being built.
+built (step 6, moving the chaos-lab providers onto a kind-aws target, is in progress elsewhere).
 
 ## Quick reference
 

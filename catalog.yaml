@@ -15,3 +15,24 @@ plugins:
   chaos-lab/provider/k3s:
     description: Run chaos-lab scenarios in a k3s cluster in one container per run
     source: https://github.com/blairham/k3s-provider
+  kind-compose/provider/kind-aws:
+    description: Run a kind-compose project on a kind cluster with AWS stand-ins (RDS, ElastiCache, MSK, S3, ...)
+    source: https://github.com/blairham/kind-aws
+  kind-compose/source/fragments:
+    description: Render kind-compose fragments into a project
+    source: https://github.com/blairham/kind-fragments
+  kind-compose/fragment/zookeeper:
+    description: Apache ZooKeeper, one node
+    source: https://github.com/blairham/kind-fragments
+  kind-compose/fragment/kafka:
+    description: Apache Kafka, one broker
+    source: https://github.com/blairham/kind-fragments
+  kind-compose/fragment/kafka-ui:
+    description: kafka-ui, a web UI for one Kafka cluster
+    source: https://github.com/blairham/kind-fragments
+  kind-compose/fragment/postgres:
+    description: PostgreSQL, one server
+    source: https://github.com/blairham/kind-fragments
+  kind-compose/fragment/postgres-exporter:
+    description: Prometheus's postgres exporter, for one PostgreSQL server
+    source: https://github.com/blairham/kind-fragments
