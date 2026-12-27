@@ -221,6 +221,22 @@ A family registered for an older type (`chaos-lab/provider`) takes over its plug
 no family: its versions decide in place of `Host.Protocols`, which keeps accepting N and N−1 for a
 host that registers none.
 
+### Launching a plugin
+
+Every host launches plugins the same way, with package `launch`; a host keeps only its contract
+(the gRPC service and its go-plugin adapter) and its family registrations.
+
+- `Manager.Launch` starts the binary with go-plugin over gRPC, with the family's cookie, and offers
+  every version the family lists (go-plugin's versioned plugin sets). The plugin picks the newest it
+  serves; none in common is a `*family.MismatchError`, the same error resolution gives.
+- The plugin's stderr goes to the host's `Stderr`; go-plugin's own log, warnings and up by default,
+  to the host's `Logger`.
+- `Exited` closes, and `ExitStatus` says how, as soon as the process exits, even while a child it
+  left behind still holds its output open (go-plugin reports the exit only once that output ends).
+- `Close` stops every plugin the manager started, all at once; one launched after it is stopped at
+  once. Clients are also go-plugin managed, so `goplugin.CleanupClients` reaches them.
+- The plugin's side is `launch.Serve(family, protocol, dispense, adapter, nil)`.
+
 ## The artifact
 
 A plugin version is an OCI **image index** with one manifest per supported platform.
