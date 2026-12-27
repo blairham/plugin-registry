@@ -23,6 +23,7 @@ built (step 6, moving the chaos-lab providers onto a kind-aws target, is in prog
 |---|---|
 | `address` | Plugin addresses: `[<registry>/]<namespace>/<type>/<name>`, a type of two or more segments (`cluster/provider`); older `<host>/<kind>` types parse as before |
 | `family` | Protocol families: what a host registers (name, address type, protocol versions, handshake cookie), and `*MismatchError` |
+| `launch` | The shared plugin host: `Manager.Launch` (go-plugin over gRPC, the family's cookie, protocol negotiated from the family's versions, a `*family.MismatchError` on none in common), plugin stderr and go-plugin's log, `Exited`/`ExitStatus`, `Close`; `Serve` and `Launched` for the plugin's side |
 | `version` | `X.Y.Z` versions, constraints, and choosing a version |
 | `digest` | `sha256:<hex>` digests and streaming verification |
 | `lock` | The lock file: format, validation, frozen mode, atomic locked writes; `fragments:` with each pin's `requiredBy` |
