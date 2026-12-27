@@ -43,7 +43,8 @@ func (c *publishCommand) Help() string {
 
 Options:
   -to=<location>              ghcr.io (default), http://host:port, or
-                              oci-layout:///abs/dir. Pushes use $GITHUB_TOKEN.
+                              oci-layout:///abs/dir. Pushes to ghcr.io use
+                              $GITHUB_TOKEN; no other host gets it.
   -address=<address>          <namespace>/<host>/<kind>/<name>.
   -version=<X.Y.Z>            A leading v, as in a git tag, is dropped.
   -protocol=<n>               The plugin protocol version it speaks.

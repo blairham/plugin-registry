@@ -48,9 +48,14 @@ type Options struct {
 	// HTTPClient overrides the client. It defaults to oras's retrying client,
 	// which honors HTTPS_PROXY, HTTP_PROXY and NO_PROXY.
 	HTTPClient *http.Client
-	// Token, when set, authenticates every request (a GITHUB_TOKEN in CI). Empty
-	// means anonymous, which is all a public package needs.
+	// Token, when set, authenticates requests to TokenHost (a GITHUB_TOKEN in
+	// CI), and only over HTTPS: a mirror or a -to naming any other host is
+	// reached anonymously, so the token never leaves for a host it was not
+	// issued for. Empty means anonymous, which is all a public package needs.
 	Token string
+	// TokenHost is the one registry host Token is sent to. Empty means
+	// GitHubRegistry.
+	TokenHost string
 	// PlainHTTP talks HTTP instead of HTTPS. Only for a local test registry.
 	PlainHTTP bool
 }
@@ -98,11 +103,24 @@ func openRemote(host, repo string, o Options) (Target, error) {
 		hc = retry.DefaultClient
 	}
 	c := &auth.Client{Client: hc, Cache: auth.NewCache(), ClientID: "plugin-registry"}
-	if o.Token != "" {
+	if o.sendsToken(host) {
 		c.Credential = auth.StaticCredential(host, auth.Credential{Username: "token", Password: o.Token})
 	}
 	r.Client = c
 	return r, nil
+}
+
+// GitHubRegistry is the registry a GITHUB_TOKEN is issued for.
+const GitHubRegistry = "ghcr.io"
+
+// sendsToken reports whether o.Token goes to host: set, over HTTPS, and host
+// is the one it is for.
+func (o Options) sendsToken(host string) bool {
+	want := o.TokenHost
+	if want == "" {
+		want = GitHubRegistry
+	}
+	return o.Token != "" && !o.PlainHTTP && strings.EqualFold(host, want)
 }
 
 // ErrUnreadable reports a repository the source will not list: it does not

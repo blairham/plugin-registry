@@ -616,7 +616,9 @@ Nothing here costs money or needs a server. A pinned project never contacts the 
 **Rate limits.** GitHub documents no anonymous pull limit for GHCR, and none of the responses
 measured carried a rate-limit header. Undocumented is not unlimited, so three things keep the pull
 volume low: a pinned project pulls nothing it has cached, CI caches the plugin cache (see *CI*), and
-a host uses `GITHUB_TOKEN` for registry requests when it is set, so CI pulls are authenticated.
+a host uses `GITHUB_TOKEN` for registry requests when it is set, so CI pulls are authenticated. The token
+goes only to `ghcr.io`, over HTTPS (`source.Options.TokenHost`): a mirror, or a publish destination, on
+any other host is reached anonymously even when it asks for credentials, so a mirror cannot collect it.
 
 ### Publishing
 
