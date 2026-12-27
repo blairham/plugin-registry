@@ -109,8 +109,8 @@ type Host struct {
 	Cache cache.Cache
 	// Name is the host's name as it appears in addresses: "chaos-lab".
 	Name string
-	// devFile is the dev file LoadDev read, passed on by PluginEnv.
-	devFile string
+	// devFiles are the dev files LoadDev read, passed on by PluginEnv.
+	devFiles []devFile
 	// Trust lists keyless trust policies for plugins.
 	// Default: DefaultTrust(Namespace).
 	Trust []Trust
@@ -519,20 +519,17 @@ func (h *Host) InstallAll(ctx context.Context) (int, error) {
 	return len(l.Plugins), nil
 }
 
-// link makes an installed plugin runnable at its readable path in the host's
-// plugin directory, <namespace>/<kind>/<name>/<version>/<name>-<kind>, so a
-// process list or an error names the plugin rather than its digest. A plugin
-// that is not one of the host's own kinds is linked under its whole type,
-// hyphenated (cluster-provider), so two types that end in the same kind do
-// not share a path.
+// link makes an installed plugin runnable at its readable path in the plugin
+// directory, <namespace>/<type>/<name>/<version>/<name>-<kind>, so a process
+// list or an error names the plugin rather than its digest. The type is
+// hyphenated (cluster-provider, chaos-lab-provider) and whole: the directory
+// is shared by every host, and two types that end in the same kind must not
+// share a path.
 func (h *Host) link(a address.Address, ver string, got artifact.Installed) (string, error) {
 	c, err := h.cache()
 	if err != nil {
 		return "", err
 	}
-	kind := a.Kind
-	if a.Host != h.Name {
-		kind = strings.ReplaceAll(a.Type(), "/", "-")
-	}
-	return c.Link(got.Digest, filepath.Join(a.Namespace, kind, a.Name, ver, a.Name+"-"+a.Kind))
+	typ := strings.ReplaceAll(a.Type(), "/", "-")
+	return c.Link(got.Digest, filepath.Join(a.Namespace, typ, a.Name, ver, a.Name+"-"+a.Kind))
 }

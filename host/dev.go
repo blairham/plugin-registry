@@ -145,43 +145,58 @@ func fileDigest(p string) (digest.Digest, error) {
 	return digest.FromReader(f)
 }
 
-// LoadDev reads the user's dev file for this host (devconfig.Path) and adds
-// its overrides and trusted keys to h. Overrides already set on h win.
+// LoadDev reads the user's dev files, this host's (devconfig.Path) and then
+// the one every host shares (devconfig.Shared), and adds their overrides and
+// trusted keys to h. Overrides already set on h win, then this host's file's.
 func (h *Host) LoadDev() error {
-	p, err := devconfig.Path(h.Name)
-	if err != nil {
-		return err
-	}
-	f, err := devconfig.Load(p)
-	if err != nil {
-		return err
-	}
-	if h.DevOverrides == nil {
-		h.DevOverrides = map[string]string{}
-	}
-	for k, v := range f.Overrides {
-		if _, set := h.DevOverrides[k]; !set {
-			h.DevOverrides[k] = v
+	h.devFiles = nil
+	for _, name := range h.devNames() {
+		p, err := devconfig.Path(name)
+		if err != nil {
+			return err
 		}
+		f, err := devconfig.Load(p)
+		if err != nil {
+			return err
+		}
+		if h.DevOverrides == nil {
+			h.DevOverrides = map[string]string{}
+		}
+		for k, v := range f.Overrides {
+			if _, set := h.DevOverrides[k]; !set {
+				h.DevOverrides[k] = v
+			}
+		}
+		keys, err := f.TrustedKeys()
+		if err != nil {
+			return err
+		}
+		h.DevKeys = append(h.DevKeys, keys...)
+		h.devFiles = append(h.devFiles, devFile{name: name, path: p})
 	}
-	keys, err := f.TrustedKeys()
-	if err != nil {
-		return err
-	}
-	h.DevKeys = append(h.DevKeys, keys...)
-	h.devFile = p
 	return nil
 }
 
-// PluginEnv is what a host adds to a plugin's environment: the dev file it
-// read, under the variable that names it, so a nested host the plugin runs
-// sees the same overrides. It is empty when there is no dev file.
+// devNames are the names of the dev files the host reads, its own first.
+func (h *Host) devNames() []string {
+	if h.Name == devconfig.Shared {
+		return []string{h.Name}
+	}
+	return []string{h.Name, devconfig.Shared}
+}
+
+// devFile is a dev file LoadDev read.
+type devFile struct{ name, path string }
+
+// PluginEnv is what a host adds to a plugin's environment: the dev files it
+// read, each under the variable that names it, so a nested host the plugin
+// runs sees the same overrides. It is empty when there is no dev file.
 func (h *Host) PluginEnv() []string {
-	if h.devFile == "" {
-		return nil
+	var out []string
+	for _, f := range h.devFiles {
+		if _, err := os.Stat(f.path); err == nil {
+			out = append(out, devconfig.EnvVar(f.name)+"="+f.path)
+		}
 	}
-	if _, err := os.Stat(h.devFile); err != nil {
-		return nil
-	}
-	return []string{devconfig.EnvVar(h.Name) + "=" + h.devFile}
+	return out
 }

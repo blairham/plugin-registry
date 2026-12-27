@@ -42,6 +42,12 @@ type Key struct {
 	Path      string `yaml:"path"`
 }
 
+// Shared is the name the dev file every host reads goes by: its path is
+// Path(Shared), $XDG_CONFIG_HOME/plugin-registry/dev.yaml, and EnvVar(Shared),
+// PLUGIN_REGISTRY_DEV_OVERRIDES, names another for one shell. A host's own
+// file wins over it, override by override.
+const Shared = "plugin-registry"
+
 // EnvVar is the variable that names a dev file for one shell:
 // "chaos-lab" -> "CHAOS_LAB_DEV_OVERRIDES".
 func EnvVar(host string) string {

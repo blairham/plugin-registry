@@ -135,7 +135,7 @@ func TestPluginResolvesLocksAndInstalls(t *testing.T) {
 		t.Fatalf("binary = %q", b)
 	}
 	// It runs from a path that names it, not from the content store.
-	want := filepath.Join(f.h.Cache.Dir, "acme", "provider", "kind-compose", "0.7.0", "kind-compose-provider")
+	want := filepath.Join(f.h.Cache.Dir, "acme", "chaos-lab-provider", "kind-compose", "0.7.0", "kind-compose-provider")
 	if p != want {
 		t.Fatalf("Plugin = %s, want %s", p, want)
 	}

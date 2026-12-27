@@ -26,8 +26,38 @@ import (
 // ErrNotFound reports a digest the cache does not hold.
 var ErrNotFound = errors.New("not in cache")
 
-// Cache is a host's plugin directory: a content store and readable links.
-type Cache struct{ Dir string }
+// Cache is a plugin directory: a content store and readable links.
+type Cache struct {
+	// Dir is the directory.
+	Dir string
+	// Legacy are older directories read from when Dir lacks a digest: what
+	// is found there, and verified, is copied into Dir. They are never
+	// written to or pruned.
+	Legacy []string
+}
+
+// SharedDir is the plugin directory every host on the machine shares:
+// $XDG_DATA_HOME/plugin-registry/plugins, with ~/.local/share when
+// XDG_DATA_HOME is unset, on macOS too. Like DefaultDir it is data, not a
+// cache the system may empty.
+func SharedDir() (string, error) {
+	base, err := dataHome()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "plugin-registry", "plugins"), nil
+}
+
+func dataHome() (string, error) {
+	if base := os.Getenv("XDG_DATA_HOME"); base != "" {
+		return base, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share"), nil
+}
 
 // blobs is the content store's directory under Dir.
 const blobs = "blobs"
@@ -36,21 +66,18 @@ const blobs = "blobs"
 // <namespace>/<kind>/<name>/<version>/<binary>.
 const linkDepth = 5
 
-// DefaultDir is the host's plugin directory: $XDG_DATA_HOME/<host>/plugins/registry,
-// with ~/.local/share when XDG_DATA_HOME is unset, on macOS too. It is data,
-// not a cache the system may empty: a standing environment's teardown runs
-// the exact plugin that set it up, from here.
+// DefaultDir is a host's own plugin directory, from before the shared one:
+// $XDG_DATA_HOME/<host>/plugins/registry, with ~/.local/share when
+// XDG_DATA_HOME is unset, on macOS too. It is data, not a cache the system
+// may empty: a standing environment's teardown runs the exact plugin that set
+// it up. A host reads it as a Legacy directory of SharedDir.
 func DefaultDir(host string) (string, error) {
 	if host == "" || filepath.Base(host) != host || strings.HasPrefix(host, ".") {
 		return "", fmt.Errorf("cache: invalid host name %q", host)
 	}
-	base := os.Getenv("XDG_DATA_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".local", "share")
+	base, err := dataHome()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(base, host, "plugins", "registry"), nil
 }
@@ -103,7 +130,32 @@ func (c Cache) Put(want digest.Digest, r io.Reader) (string, error) {
 }
 
 // Get returns d's path after checking that its content still has digest d.
+// Content only a Legacy directory holds is verified there and copied in.
 func (c Cache) Get(d digest.Digest) (string, error) {
+	p, err := c.get(d)
+	if !errors.Is(err, ErrNotFound) || len(c.Legacy) == 0 {
+		return p, err
+	}
+	own := Cache{Dir: c.Dir}
+	for _, dir := range c.Legacy {
+		old, lerr := (Cache{Dir: dir}).get(d)
+		if lerr != nil {
+			continue // not there, or changed on disk: not to be trusted
+		}
+		f, oerr := os.Open(old) //nolint:gosec // a verified entry of a legacy directory
+		if oerr != nil {
+			continue
+		}
+		p, perr := own.Put(d, f)
+		f.Close() //nolint:errcheck,gosec // read-only
+		if perr == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}
+
+func (c Cache) get(d digest.Digest) (string, error) {
 	p := c.Path(d)
 	f, err := os.Open(p) //nolint:gosec // a path under the cache, from a validated digest
 	if errors.Is(err, fs.ErrNotExist) {

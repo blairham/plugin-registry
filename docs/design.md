@@ -363,20 +363,27 @@ plugins:
 
 ## The plugin directory
 
-Each host keeps its own: `$XDG_DATA_HOME/<host>/plugins/registry/`, by default
-`~/.local/share/chaos-lab/plugins/registry/` and `~/.local/share/kind-compose/plugins/registry/`, on
-macOS too. No plugin belongs to two hosts (its address names its host), so sharing one directory
-saved nothing. It is data, not a cache: macOS and cleanup tools empty `~/Library/Caches` freely, and
-`down` must run the exact plugin that set an environment up (see *Teardown uses the version that set
-up*). chaos-lab's own plugin dir is `~/.local/share/chaos-lab/plugins/`; registry downloads live in
-the `registry/` subtree of it, which its scan for `*-scenario` and `*-extension` files never reads.
+Every host on the machine shares one: `$XDG_DATA_HOME/plugin-registry/plugins/`, by default
+`~/.local/share/plugin-registry/plugins/`, on macOS too. A host-neutral plugin serves every host
+that speaks its family, so a plugin downloaded once serves them all; each host still pins it in its
+own lock. It is data, not a cache: macOS and cleanup tools empty `~/Library/Caches` and
+`~/.cache` freely, and `down` must run the exact plugin that set an environment up (see *Teardown
+uses the version that set up*).
+
+Before the shared directory each host kept its own, `$XDG_DATA_HOME/<host>/plugins/registry/`. A host
+still reads its old directory: a blob the shared one lacks is verified there and copied in, so
+nothing is downloaded again and a binary an environment was set up with is still found. The old
+directory is never written or pruned; remove it once nothing set up before the move is still
+standing.
 
 ```
-registry/
-  blobs/sha256/<hex>                               content, by digest
-  blairham/provider/k3s/0.1.0/k3s-provider         what runs: a hard link to its blob
-  dev-builds/<source hash>/<name>-<kind>           dev overrides built from a Go module
-  plugin-locks.txt                                 every lock on the machine that uses this host
+plugins/
+  blobs/sha256/<hex>                                    content, by digest
+  blairham/cluster-provider/k3s/0.1.0/k3s-provider      what runs: a hard link to its blob
+  blairham/chaos-lab-provider/k3s/0.1.0/k3s-provider    an older type, whole, so it never collides
+  dev-builds/<source hash>/<name>-<kind>                dev overrides built from a Go module
+  plugin-locks.txt                                      every lock on the machine, whichever host wrote it
+  in-use/<host>                                         what each host's own records still run
 ```
 
 - A plugin runs from its readable path, so a process list, an error or `providers path` names it
@@ -389,7 +396,9 @@ registry/
 - `cache prune` removes blobs and links that no lock on the machine references. A host records each
   lock it writes in `plugin-locks.txt`, so prune knows which locks exist.
   It also keeps what the host's own records still run (`Host.InUse`), and refuses to prune when those
-  cannot be listed.
+  cannot be listed. A host writes that list to `in-use/<host>` each time it prunes and whenever it
+  calls `Host.RecordInUse` (after setting up something it will tear down), and a prune by any host
+  keeps what every `in-use/` file names.
 
 ## Mirrors
 
@@ -543,10 +552,14 @@ chaos-lab dev unlink chaos-lab/provider/kind-compose
   module's `.go` files, `go.mod` and `go.sum`, and keeps builds in a dev cache keyed by that hash. So
   editing a file and re-running the scenario picks the change up, and running again without an edit
   costs nothing.
-- Overrides live in the **user's** dev file (`$XDG_CONFIG_HOME/chaos-lab/dev.yaml`,
-  `$XDG_CONFIG_HOME/kind-compose/dev.yaml`), never in a project file, so they cannot be committed
-  by accident. The shared module owns that file, so `dev link` can rewrite it without knowing the
-  host's own config format. `<HOST>_DEV_OVERRIDES` (a path to such a file) sets them for one shell.
+- Overrides live in the **user's** dev files, never in a project file, so they cannot be committed
+  by accident. `dev link` writes the one every host reads, `$XDG_CONFIG_HOME/plugin-registry/dev.yaml`,
+  so one link points every CLI at the build; `dev link -host-only` writes the host's own
+  (`$XDG_CONFIG_HOME/chaos-lab/dev.yaml`), which wins over the shared one override by override.
+  `dev unlink` removes an override from both, `dev list` shows both. The shared module owns these
+  files, so `dev link` can rewrite them without knowing the host's own config format.
+  `<HOST>_DEV_OVERRIDES` and `PLUGIN_REGISTRY_DEV_OVERRIDES` (a path to such a file) set them for
+  one shell.
 - **Overrides reach nested hosts.** chaos-lab runs kind-compose-provider, which runs kind-compose,
   which runs kind-aws. kind-compose reads its own user config, so a kind-aws override applies inside
   a chaos-lab run with no flag passed down the chain. A host also passes its override file to the
@@ -607,15 +620,13 @@ the normal install.
 
 ### CI
 
-CI caches each host's plugin directory, keyed on the hash of the lock files, so a frozen run does not
+CI caches the plugin directory, keyed on the hash of the lock files, so a frozen run does not
 download every plugin on every run:
 
 ```yaml
 - uses: actions/cache@v4
   with:
-    path: |
-      ~/.local/share/chaos-lab/plugins/registry
-      ~/.local/share/kind-compose/plugins/registry
+    path: ~/.local/share/plugin-registry/plugins
     key: plugins-${{ runner.os }}-${{ hashFiles('**/chaos-lab.lock', '**/kind-compose.lock') }}
 ```
 
