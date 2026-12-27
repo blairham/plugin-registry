@@ -31,7 +31,7 @@ type Catalog struct {
 	Plugins map[string]Entry `yaml:"plugins"`
 }
 
-// Entry is one plugin in the catalog, keyed by "<host>/<kind>/<name>".
+// Entry is one plugin in the catalog, keyed by "<type>/<name>".
 type Entry struct {
 	Yanked      map[string]string `yaml:"yanked,omitempty"`
 	Deprecated  map[string]string `yaml:"deprecated,omitempty"`
@@ -48,7 +48,7 @@ func ParseCatalog(b []byte) (*Catalog, error) {
 		return nil, fmt.Errorf("catalog: %w", err)
 	}
 	for k, e := range c.Plugins {
-		if _, err := address.Parse("x/"+k, address.Defaults{}); err != nil {
+		if _, err := address.Parse(address.DefaultRegistry+"/x/"+k, address.Defaults{}); err != nil {
 			return nil, fmt.Errorf("catalog key %q: %w", k, err)
 		}
 		for _, m := range []map[string]string{e.Yanked, e.Deprecated} {
@@ -79,7 +79,7 @@ func Build(
 ) (*Document, error) {
 	d := &Document{Generated: now.UTC(), Plugins: map[string]Plugin{}}
 	for _, k := range slices.Sorted(maps.Keys(c.Plugins)) {
-		a, err := address.Parse(namespace+"/"+k, address.Defaults{})
+		a, err := address.Parse(address.DefaultRegistry+"/"+namespace+"/"+k, address.Defaults{})
 		if err != nil {
 			return nil, err
 		}
