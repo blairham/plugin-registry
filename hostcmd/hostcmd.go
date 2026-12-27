@@ -12,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -90,20 +92,24 @@ func Commands(o Options) map[string]cli.CommandFactory {
 		"cache prune": cmd("cache prune", "Remove cached plugins no lock on this machine pins",
 			"Usage: {{host}} cache prune\n", runPrune),
 		"dev link": cmd("dev link", "Run a local build in place of a plugin",
-			`Usage: {{host}} dev link <address> <path>
+			`Usage: {{host}} dev link [-host-only] <address> <path>
 
   <path> is a binary, or a Go module directory that is built when its
   sources change. The lock is never touched; a frozen run (CI) refuses
   to start with an override set.
+
+  The override goes in the dev file every host reads, so every CLI that
+  runs the plugin runs this build. With -host-only it goes in {{host}}'s
+  own, which wins over the shared one.
 `, runDevLink),
 		"dev unlink": cmd("dev unlink", "Stop overriding a plugin", "Usage: {{host}} dev unlink <address>\n", runDevUnlink),
 		"dev list":   cmd("dev list", "List dev overrides and trusted dev keys", "Usage: {{host}} dev list\n", runDevList),
 		"dev trust": cmd("dev trust", "Trust a dev signing key for local layouts",
-			`Usage: {{host}} dev trust <namespace> <public-key.pem>
+			`Usage: {{host}} dev trust [-host-only] <namespace> <public-key.pem>
 
   Trusts signatures made with this key on plugins and indexes read from a
   local OCI layout, never from a registry. plugin-registry dev keygen
-  makes the key.
+  makes the key. Every host trusts it, or with -host-only {{host}} alone.
 `, runDevTrust),
 	}
 }
@@ -431,9 +437,23 @@ func runPrune(c *command, args []string) int {
 	return 0
 }
 
-// devFile loads the host's dev file for editing.
-func devFile(c *command) (*devconfig.File, string, error) {
-	p, err := devconfig.Path(c.o.Name)
+// devOptions choose which dev file a dev command edits.
+type devOptions struct {
+	HostOnly bool `long:"host-only"`
+}
+
+// devName is the dev file a dev command edits: the one every host reads, or
+// with -host-only this host's own.
+func devName(c *command, o devOptions) string {
+	if o.HostOnly {
+		return c.o.Name
+	}
+	return devconfig.Shared
+}
+
+// devFile loads a dev file for editing.
+func devFile(name string) (*devconfig.File, string, error) {
+	p, err := devconfig.Path(name)
 	if err != nil {
 		return nil, "", err
 	}
@@ -441,8 +461,17 @@ func devFile(c *command) (*devconfig.File, string, error) {
 	return f, p, err
 }
 
+// devNames are the dev files this host reads, its own first.
+func devNames(c *command) []string {
+	if c.o.Name == devconfig.Shared {
+		return []string{c.o.Name}
+	}
+	return []string{c.o.Name, devconfig.Shared}
+}
+
 func runDevLink(c *command, args []string) int {
-	rest, err := ParseFlags(&noOptions{}, args)
+	var o devOptions
+	rest, err := ParseFlags(&o, args)
 	if err != nil || len(rest) != 2 {
 		return c.usage(err)
 	}
@@ -454,7 +483,7 @@ func runDevLink(c *command, args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
-	f, p, err := devFile(c)
+	f, p, err := devFile(devName(c, o))
 	if err != nil {
 		return c.fail(err)
 	}
@@ -481,17 +510,24 @@ func runDevUnlink(c *command, args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
-	f, p, err := devFile(c)
-	if err != nil {
-		return c.fail(err)
+	// From every file this host reads, under whichever spelling it was
+	// written with.
+	removed := false
+	for _, name := range devNames(c) {
+		f, p, ferr := devFile(name)
+		if ferr != nil {
+			return c.fail(ferr)
+		}
+		if !f.Unlink(a.String()) && !f.Unlink(rest[0]) {
+			continue
+		}
+		removed = true
+		if err = f.Save(p); err != nil {
+			return c.fail(err)
+		}
 	}
-	// Accept the override under whichever spelling it was written with.
-	removed := f.Unlink(a.String()) || f.Unlink(rest[0])
 	if !removed {
 		return c.fail(fmt.Errorf("%s is not overridden", a))
-	}
-	if err = f.Save(p); err != nil {
-		return c.fail(err)
 	}
 	c.o.UI.Output(fmt.Sprintf("%s runs its pinned version again.", a))
 	return 0
@@ -501,36 +537,39 @@ func runDevList(c *command, args []string) int {
 	if rest, err := ParseFlags(&noOptions{}, args); err != nil || len(rest) != 0 {
 		return c.usage(err)
 	}
-	f, p, err := devFile(c)
-	if err != nil {
-		return c.fail(err)
-	}
-	c.o.UI.Output(p + ":")
-	if len(f.Overrides) == 0 && len(f.Keys) == 0 {
-		c.o.UI.Output("  nothing overridden, no dev keys trusted")
-		return 0
-	}
-	w := tabwriter.NewWriter(c.o.Out, 0, 4, 2, ' ', 0)
-	for a, t := range f.Overrides {
-		//nolint:errcheck // tabwriter buffers; Flush reports write errors
-		fmt.Fprintf(w, "  override\t%s\t%s\n", a, t)
-	}
-	for _, k := range f.Keys {
-		//nolint:errcheck // see above
-		fmt.Fprintf(w, "  key\t%s\t%s\n", k.Namespace, k.Path)
-	}
-	if err = w.Flush(); err != nil {
-		return c.fail(err)
+	for _, name := range devNames(c) {
+		f, p, err := devFile(name)
+		if err != nil {
+			return c.fail(err)
+		}
+		c.o.UI.Output(p + ":")
+		if len(f.Overrides) == 0 && len(f.Keys) == 0 {
+			c.o.UI.Output("  nothing overridden, no dev keys trusted")
+			continue
+		}
+		w := tabwriter.NewWriter(c.o.Out, 0, 4, 2, ' ', 0)
+		for _, a := range slices.Sorted(maps.Keys(f.Overrides)) {
+			//nolint:errcheck // tabwriter buffers; Flush reports write errors
+			fmt.Fprintf(w, "  override\t%s\t%s\n", a, f.Overrides[a])
+		}
+		for _, k := range f.Keys {
+			//nolint:errcheck // see above
+			fmt.Fprintf(w, "  key\t%s\t%s\n", k.Namespace, k.Path)
+		}
+		if err = w.Flush(); err != nil {
+			return c.fail(err)
+		}
 	}
 	return 0
 }
 
 func runDevTrust(c *command, args []string) int {
-	rest, err := ParseFlags(&noOptions{}, args)
+	var o devOptions
+	rest, err := ParseFlags(&o, args)
 	if err != nil || len(rest) != 2 {
 		return c.usage(err)
 	}
-	f, p, err := devFile(c)
+	f, p, err := devFile(devName(c, o))
 	if err != nil {
 		return c.fail(err)
 	}
@@ -540,7 +579,7 @@ func runDevTrust(c *command, args []string) int {
 	if err = f.Save(p); err != nil {
 		return c.fail(err)
 	}
-	c.o.UI.Output(fmt.Sprintf("Trusting %s for %s plugins read from local layouts.", rest[1], rest[0]))
+	c.o.UI.Output(fmt.Sprintf("Trusting %s for %s plugins read from local layouts (%s).", rest[1], rest[0], p))
 	return 0
 }
 

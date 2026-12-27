@@ -16,6 +16,7 @@ import (
 	"github.com/blairham/plugin-registry/address"
 	"github.com/blairham/plugin-registry/artifact"
 	"github.com/blairham/plugin-registry/cache"
+	"github.com/blairham/plugin-registry/devconfig"
 	"github.com/blairham/plugin-registry/host"
 	"github.com/blairham/plugin-registry/hostcmd"
 	"github.com/blairham/plugin-registry/signature"
@@ -38,6 +39,7 @@ func setup(t *testing.T) *env {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("CHAOS_LAB_DEV_OVERRIDES", "")
+	t.Setenv("PLUGIN_REGISTRY_DEV_OVERRIDES", "")
 	t.Setenv("CI", "")
 	priv, pub, err := signature.GenerateKey()
 	if err != nil {
@@ -265,6 +267,23 @@ func TestTheCommandsTogether(t *testing.T) {
 	out = e.expect(t, 0, "providers path", short)
 	if !strings.Contains(out, "DEV OVERRIDE") || !strings.HasPrefix(e.out.String(), bin) {
 		t.Fatalf("path with an override: %s", out)
+	}
+	// The link went in the file every host reads; -host-only puts one in
+	// chaos-lab's own, and unlink takes it out of both.
+	for name, args := range map[string][]string{
+		devconfig.Shared: nil,
+		"chaos-lab":      {"-host-only", short, bin},
+	} {
+		if args != nil {
+			e.expect(t, 0, "dev link", args...)
+		}
+		p, err := devconfig.Path(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err := devconfig.Load(p); err != nil || len(d.Overrides) != 1 {
+			t.Fatalf("%s's dev file after dev link: %+v, %v", name, d, err)
+		}
 	}
 	e.expect(t, 0, "dev unlink", short)
 	e.expect(t, 1, "dev unlink", short)

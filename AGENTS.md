@@ -27,14 +27,14 @@ built (step 6, moving the chaos-lab providers onto a kind-aws target, is in prog
 | `version` | `X.Y.Z` versions, constraints, and choosing a version |
 | `digest` | `sha256:<hex>` digests and streaming verification |
 | `lock` | The lock file: format, validation, frozen mode, atomic locked writes; `fragments:` with each pin's `requiredBy` |
-| `cache` | A host's plugin directory (`$XDG_DATA_HOME/<host>/plugins/registry`): blobs by digest, and each plugin linked at `<namespace>/<kind>/<name>/<version>/<name>-<kind>` |
+| `cache` | The plugin directory every host shares (`SharedDir`, `$XDG_DATA_HOME/plugin-registry/plugins`): blobs by digest, and each plugin linked at `<namespace>/<type, hyphenated>/<name>/<version>/<name>-<kind>`; a host's older `$XDG_DATA_HOME/<host>/plugins/registry` is read through (`Legacy`), never written |
 | `source` | Where artifacts are read from: a registry (anonymous by default) or an OCI layout on disk |
 | `artifact` | Publish, inspect and install plugin artifacts, and fragments (one manifest, a config and a tar of files); every blob goes through the cache |
 | `resolve` | Requirements to pins (auto-resolve, frozen, update, moved-tag refusal) and pins to binaries; fragments resolved transitively, one version per address (`fragments.go`) |
 | `index` | The advisory index: catalog, build (refuses a re-pushed version), push, signed fetch; yanks, deprecations, search |
 | `signature` | Sigstore bundles: attach by the `sha256-<hex>` tag schema, verify keyless (policy) or by key (dev mode) |
 | `publish` | One release: push the index, refuse a different re-push, sign (keyless in CI, or a dev key), attach; resumable after a signing failure |
-| `devconfig` | The user's dev file (`$XDG_CONFIG_HOME/<host>/dev.yaml`): overrides and trusted dev keys |
+| `devconfig` | The user's dev files, the shared one (`$XDG_CONFIG_HOME/plugin-registry/dev.yaml`, what `dev link` writes) and a host's own (`$XDG_CONFIG_HOME/<host>/dev.yaml`, `-host-only`, wins): overrides and trusted dev keys |
 | `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, `Mirror`, `Prune`, `LoadDev`, mirrors, trust, compatibility; `EnsureFragments`, `UpdateFragments`, `Fragment`, and the check that a project requires its fragments' plugins |
 | `hostcmd` | The shared commands (hashicorp/cli): init, update, `<group> list/search/path/mirror`, cache prune, dev link/unlink/list/trust; init and update pin a host's fragments when `Options.Fragments` is set |
 | `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `publish fragment`, `index build`, `dev keygen` |

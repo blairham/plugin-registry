@@ -122,6 +122,7 @@ func TestPruneKeepsWhatTheHostStillUses(t *testing.T) {
 func TestLoadDev(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv(devconfig.EnvVar("chaos-lab"), "")
+	t.Setenv(devconfig.EnvVar(devconfig.Shared), "")
 	f := newFixture(t, layoutMirror(t))
 	bin := filepath.Join(t.TempDir(), "kind-compose-provider")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // an executable fixture
