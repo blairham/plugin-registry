@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/blairham/plugin-registry/compare/v0.4.3...v0.5.0) (2026-12-27)
+
+
+### Added
+
+* host-neutral plugin addresses and protocol families ([#37](https://github.com/blairham/plugin-registry/issues/37)) ([0efafd4](https://github.com/blairham/plugin-registry/commit/0efafd4eb21cd51cdd86338f3e0fbd231798cf43))
+* **launch:** one shared plugin host ([#38](https://github.com/blairham/plugin-registry/issues/38)) ([f4154fc](https://github.com/blairham/plugin-registry/commit/f4154fc1995c38b9e262882375507bd50cb4f60f))
+* one plugin store and dev file shared by every host ([#39](https://github.com/blairham/plugin-registry/issues/39)) ([bdaae12](https://github.com/blairham/plugin-registry/commit/bdaae12bf074e21cdd5d7e2ea2a9b2c8669c39b7))
+
 ## [0.4.3](https://github.com/blairham/plugin-registry/compare/v0.4.2...v0.4.3) (2026-12-27)
 
 
