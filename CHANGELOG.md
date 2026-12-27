@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/blairham/plugin-registry/compare/v0.4.2...v0.4.3) (2026-12-27)
+
+
+### Fixed
+
+* **source:** send GITHUB_TOKEN only to ghcr.io ([#32](https://github.com/blairham/plugin-registry/issues/32)) ([7d90356](https://github.com/blairham/plugin-registry/commit/7d9035674cf3dcc7d0e0002ddea60522b36b671b))
+
 ## [0.4.2](https://github.com/blairham/plugin-registry/compare/v0.4.1...v0.4.2) (2026-12-22)
 
 
