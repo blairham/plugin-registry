@@ -81,7 +81,7 @@ type Release struct {
 }
 
 // Key is the index key for an address.
-func Key(a address.Address) string { return a.Host + "/" + a.Kind + "/" + a.Name }
+func Key(a address.Address) string { return a.Short() }
 
 // Repository is the index's repository for a namespace.
 func Repository(namespace string) string { return namespace + "/" + Name }

@@ -167,11 +167,22 @@ the project's lock pins.
 ## Addresses and versions
 
 ```
-[<registry>/]<namespace>/<host>/<kind>/<name>
+[<registry>/]<namespace>/<type>/<name>
 ```
 
-- `<registry>` defaults to `ghcr.io`, and `<namespace>` to the host's default (`blairham`). So
-  `chaos-lab/provider/kind-compose` is `ghcr.io/blairham/chaos-lab/provider/kind-compose`.
+- `<type>` is two or more segments and says what the plugin is, not which program runs it:
+  `cluster/provider/k3s`, `stack/engine/k8s-rigging`, `cloud/aws/service/s3`. Any host that speaks
+  the type's protocol family runs the plugin (see *Protocol families*).
+- An older address names its host as the type's first segment, `<host>/<kind>`:
+  `chaos-lab/provider/kind-compose`. It parses, locks and resolves exactly as it always has.
+- `<registry>` is any OCI registry and defaults to `ghcr.io`; `<namespace>` defaults to the host's
+  (`blairham`). So `chaos-lab/provider/kind-compose` is
+  `ghcr.io/blairham/chaos-lab/provider/kind-compose`.
+- Without a registry, four segments are ambiguous: `acme/cluster/provider/k3s` (a namespace and a
+  two-segment type) or `cloud/aws/service/s3` (a three-segment type). The host's registered types
+  settle it; a type no family registered reads as namespace-qualified, as before. A lock and the
+  index always store the full address, which is never ambiguous. A publisher always names the
+  namespace (`address.ParseQualified`).
 - A version is spelled one way: `X.Y.Z`. There is no leading `v` (`1.2.0` and `v1.2.0` would be two
   tags for one version), no channel tag (`latest`, `dev`), and no `+build` (not a legal OCI tag
   character). Pre-releases (`1.2.0-rc.1`) are allowed and never chosen by a range unless the range
@@ -180,6 +191,35 @@ the project's lock pins.
   means the highest release. Only `init` and `update` read constraints. Every other command reads
   the lock.
 - **The digest is the pin, never the tag.**
+
+### Protocol families
+
+A **protocol family** is a contract a plugin serves and a host speaks: a cluster provider, a cluster
+add-on, a stack engine, a fragment resolver, a cloud pack, chaos-lab's scenarios. The registry
+knows none of them. A host registers the ones it speaks (`host.Host.Families`, package `family`):
+
+| Field | Example |
+|---|---|
+| `Name` | `cluster-provider` |
+| `Type` | `cluster/provider`: where its plugins are published |
+| `Protocols` | `[1, 2]`: the versions this host speaks, oldest first |
+| `Cookie` | the go-plugin handshake cookie, so no other family's plugin starts as this one |
+
+A plugin declares the family and version it serves in its artifact config (`family`, `protocol`;
+`plugin-registry publish -family`). A host refuses, with a `*family.MismatchError` that names both
+sides:
+
+- before resolving, an address whose type it registered no family for (and that is not one of its
+  own older kinds);
+- after installing, a plugin of another family, or of a version the host does not speak.
+
+```
+ghcr.io/acme/cluster/provider/k3s serves cluster-provider protocol 3; chaos-lab speaks cluster-provider protocol 1 or 2
+```
+
+A family registered for an older type (`chaos-lab/provider`) takes over its plugins, which declare
+no family: its versions decide in place of `Host.Protocols`, which keeps accepting N and N−1 for a
+host that registers none.
 
 ## The artifact
 
@@ -205,7 +245,9 @@ A plugin version is an OCI **image index** with one manifest per supported platf
   ```
 
   `requires` names prerequisites the host checks but never installs: here, the kind-compose version
-  range the provider works with.
+  range the provider works with. A host-neutral plugin's `host` and `kind` split its type
+  (`cluster`, `provider`), and it adds `"family": "cluster-provider"`, its `protocol` being its
+  version of that family.
 - The manifest's one layer is the binary as built, uncompressed, so the layer digest is the digest of
   the file that runs.
 - Annotations carry the source repository, the commit and the release URL.

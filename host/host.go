@@ -27,6 +27,7 @@ import (
 	"github.com/blairham/plugin-registry/artifact"
 	"github.com/blairham/plugin-registry/cache"
 	"github.com/blairham/plugin-registry/digest"
+	"github.com/blairham/plugin-registry/family"
 	"github.com/blairham/plugin-registry/index"
 	"github.com/blairham/plugin-registry/lock"
 	"github.com/blairham/plugin-registry/resolve"
@@ -88,9 +89,14 @@ type Host struct {
 	Mirrors map[string]string
 	// DevOverrides maps an address to a binary or a Go module directory.
 	DevOverrides map[string]string
-	// Protocols maps a plugin kind to the protocol version the host speaks.
-	// The host accepts that version and the one before it.
+	// Protocols maps a plugin kind of this host's own (an older address,
+	// <host>/<kind>/<name>) to the protocol version the host speaks. The host
+	// accepts that version and the one before it. A family registered for
+	// the same type (<host>/<kind>) takes its place.
 	Protocols map[string]int
+	// Families are the protocol families the host speaks. A plugin of
+	// another type, or of a family the host does not list, is refused.
+	Families []family.Family
 	// Frozen refuses to change the lock. Default: true when CI is set.
 	Frozen *bool
 	// Version is the host's own version; anything not X.Y.Z is a dev build.
@@ -156,9 +162,53 @@ func (h *Host) IsFrozen() bool {
 	return os.Getenv("CI") != ""
 }
 
-// Parse completes a short address with this host's defaults.
+// Parse completes a short address with this host's defaults, telling a short
+// address from a namespace-qualified one by the types of its families.
 func (h *Host) Parse(s string) (address.Address, error) {
-	return address.Parse(s, address.Defaults{Namespace: h.namespace()})
+	fams, err := h.FamilySet()
+	if err != nil {
+		return address.Address{}, err
+	}
+	return address.Parse(s, address.Defaults{Namespace: h.namespace(), Types: fams.Types()})
+}
+
+// FamilySet is the host's families, registered: an error names an invalid
+// one, or two that collide.
+func (h *Host) FamilySet() (*family.Set, error) {
+	s, err := family.NewSet(h.Families...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", h.Name, err)
+	}
+	return s, nil
+}
+
+// speaks checks that a is a plugin this host can run at all: one of its own
+// kinds, or of a type one of its families is published under. It reads only
+// the address; compatible checks what the plugin declares.
+func (h *Host) speaks(a address.Address) error {
+	fams, err := h.FamilySet()
+	if err != nil {
+		return err
+	}
+	if _, ok := fams.ForType(a.Type()); ok || a.Host == h.Name {
+		return nil
+	}
+	return fmt.Errorf("%w: %s is a %s plugin; %s speaks %s",
+		ErrIncompatible, a, a.Type(), h.Name, h.spoken(fams))
+}
+
+// spoken lists the types the host runs, for an error.
+func (h *Host) spoken(fams *family.Set) string {
+	types := fams.Types()
+	for _, k := range slices.Sorted(maps.Keys(h.Protocols)) {
+		if t := h.Name + "/" + k; !slices.Contains(types, t) {
+			types = append(types, t)
+		}
+	}
+	if len(types) == 0 {
+		return "no plugin types"
+	}
+	return strings.Join(types, ", ")
 }
 
 func (h *Host) requirements() ([]resolve.Requirement, error) {
@@ -172,6 +222,9 @@ func (h *Host) requirements() ([]resolve.Requirement, error) {
 		a, err := h.Parse(k)
 		if err != nil {
 			return nil, err
+		}
+		if serr := h.speaks(a); serr != nil {
+			return nil, serr
 		}
 		c, err := version.ParseConstraint(h.Requires[k])
 		if err != nil {
@@ -369,12 +422,14 @@ func (h *Host) required(a address.Address) bool {
 
 // compatible checks the plugin's config against this host.
 func (h *Host) compatible(a address.Address, c artifact.Config) error {
-	if c.Host != h.Name || c.Kind != a.Kind || c.Name != a.Name {
+	if c.Host != a.Host || c.Kind != a.Kind || c.Name != a.Name {
 		return fmt.Errorf("%w: %s is a %s %s %q, not what %s asked for", ErrIncompatible, a, c.Host, c.Kind, c.Name, a)
 	}
-	if want, ok := h.Protocols[c.Kind]; ok && c.Protocol != want && c.Protocol != want-1 {
-		return fmt.Errorf("%w: %s speaks protocol %d; %s %s speaks %d and accepts %d",
-			ErrIncompatible, a, c.Protocol, h.Name, h.Version, want, want-1)
+	if err := h.speaks(a); err != nil {
+		return err
+	}
+	if err := h.speaksProtocol(a, c); err != nil {
+		return err
 	}
 	if c.MinHostVersion != "" && !isDevBuild(h.Version) {
 		least, err := version.Parse(c.MinHostVersion)
@@ -386,6 +441,40 @@ func (h *Host) compatible(a address.Address, c artifact.Config) error {
 			return fmt.Errorf("%w: %s needs %s %s or newer; this is %s: upgrade %s",
 				ErrIncompatible, a, h.Name, least, h.Version, h.Name)
 		}
+	}
+	return nil
+}
+
+// speaksProtocol checks the family and protocol the plugin declares against
+// the family this host registered for its type, or, for one of the host's own
+// kinds with no family, against Protocols.
+func (h *Host) speaksProtocol(a address.Address, c artifact.Config) error {
+	fams, err := h.FamilySet()
+	if err != nil {
+		return err
+	}
+	f, ok := fams.ForType(a.Type())
+	if !ok {
+		if c.Family != "" {
+			return fmt.Errorf("%w: %w", ErrIncompatible, fams.Check(h.Name, a.String(), c.Family, c.Protocol))
+		}
+		if want, ok := h.Protocols[c.Kind]; ok && c.Protocol != want && c.Protocol != want-1 {
+			return fmt.Errorf("%w: %s speaks protocol %d; %s %s speaks %d and accepts %d",
+				ErrIncompatible, a, c.Protocol, h.Name, h.Version, want, want-1)
+		}
+		return nil
+	}
+	name := c.Family
+	if name == "" {
+		name = f.Name // an older plugin of a type the family took over
+	}
+	if name != f.Name {
+		return fmt.Errorf("%w: %w", ErrIncompatible, &family.MismatchError{
+			Host: h.Name, Plugin: a.String(), Family: name, Protocol: c.Protocol, HostFamilies: fams.Names(),
+		})
+	}
+	if err := fams.Check(h.Name, a.String(), name, c.Protocol); err != nil {
+		return fmt.Errorf("%w: %w", ErrIncompatible, err)
 	}
 	return nil
 }
@@ -432,11 +521,18 @@ func (h *Host) InstallAll(ctx context.Context) (int, error) {
 
 // link makes an installed plugin runnable at its readable path in the host's
 // plugin directory, <namespace>/<kind>/<name>/<version>/<name>-<kind>, so a
-// process list or an error names the plugin rather than its digest.
+// process list or an error names the plugin rather than its digest. A plugin
+// that is not one of the host's own kinds is linked under its whole type,
+// hyphenated (cluster-provider), so two types that end in the same kind do
+// not share a path.
 func (h *Host) link(a address.Address, ver string, got artifact.Installed) (string, error) {
 	c, err := h.cache()
 	if err != nil {
 		return "", err
 	}
-	return c.Link(got.Digest, filepath.Join(a.Namespace, a.Kind, a.Name, ver, a.Name+"-"+a.Kind))
+	kind := a.Kind
+	if a.Host != h.Name {
+		kind = strings.ReplaceAll(a.Type(), "/", "-")
+	}
+	return c.Link(got.Digest, filepath.Join(a.Namespace, kind, a.Name, ver, a.Name+"-"+a.Kind))
 }

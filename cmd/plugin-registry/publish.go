@@ -30,7 +30,7 @@ type publishCommand struct{ ui cli.Ui }
 func (c *publishCommand) Synopsis() string { return "Publish and sign one plugin version" }
 
 func (c *publishCommand) Help() string {
-	return `Usage: plugin-registry publish -address=<ns>/<host>/<kind>/<name> -version=<X.Y.Z>
+	return `Usage: plugin-registry publish -address=<ns>/<type>/<name> -version=<X.Y.Z>
          -protocol=<n> -binary=<os>/<arch>=<path>... [options]
 
   Pushes the version as an image index with one manifest per binary, signs
@@ -45,9 +45,12 @@ Options:
   -to=<location>              ghcr.io (default), http://host:port, or
                               oci-layout:///abs/dir. Pushes to ghcr.io use
                               $GITHUB_TOKEN; no other host gets it.
-  -address=<address>          <namespace>/<host>/<kind>/<name>.
+  -address=<address>          <namespace>/<type>/<name>: acme/cluster/provider/k3s,
+                              or an older acme/<host>/<kind>/<name>.
+  -family=<name>              The protocol family it serves (cluster-provider);
+                              leave it out for an older <host>/<kind> plugin.
   -version=<X.Y.Z>            A leading v, as in a git tag, is dropped.
-  -protocol=<n>               The plugin protocol version it speaks.
+  -protocol=<n>               The protocol version it speaks (of its family).
   -binary=<os>/<arch>=<path>  One per platform; repeat it.
   -min-host-version=<X.Y.Z>   The oldest host release it runs under.
   -requires=<name>=<range>    A prerequisite tool and its version range; repeat.
@@ -60,6 +63,7 @@ type publishOptions struct {
 	Address        string   `long:"address"`
 	Version        string   `long:"version"`
 	MinHostVersion string   `long:"min-host-version"`
+	Family         string   `long:"family"`
 	DevKey         string   `long:"dev-key"`
 	Binaries       []string `long:"binary"`
 	Requires       []string `long:"requires"`
@@ -89,7 +93,7 @@ func (c *publishCommand) Run(args []string) int {
 }
 
 func (c *publishCommand) publish(ctx context.Context, o publishOptions) error {
-	a, err := address.Parse(o.Address, address.Defaults{})
+	a, err := address.ParseQualified(o.Address)
 	if err != nil {
 		return err
 	}
@@ -118,7 +122,7 @@ func (c *publishCommand) publish(ctx context.Context, o publishOptions) error {
 		return err
 	}
 	d, err := publish.Publish(ctx, publish.Options{
-		Target: dst, Signer: signer, Address: a, Version: v, Protocol: o.Protocol,
+		Target: dst, Signer: signer, Address: a, Version: v, Protocol: o.Protocol, Family: o.Family,
 		MinHostVersion: o.MinHostVersion, Requires: requires, Binaries: bins,
 	})
 	if err != nil {

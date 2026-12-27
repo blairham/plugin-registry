@@ -74,11 +74,19 @@ type Platform struct {
 func (p Platform) String() string { return p.OS + "/" + p.Architecture }
 
 // Config describes one platform's binary.
+//
+// Host and Kind are the address's type (address.Address): the hosting
+// program and the plugin kind for an older plugin, the type's domain and
+// last segment for a host-neutral one. Family is the protocol family a
+// host-neutral plugin serves ("cluster-provider"), and Protocol its version
+// of it; an older plugin has no family, and Protocol is its host's protocol
+// for its kind.
 type Config struct {
 	Requires       map[string]string `json:"requires,omitempty"`
 	Host           string            `json:"host"`
 	Kind           string            `json:"kind"`
 	Name           string            `json:"name"`
+	Family         string            `json:"family,omitempty"`
 	Version        string            `json:"version"`
 	MinHostVersion string            `json:"minHostVersion,omitempty"`
 	Platform       Platform          `json:"platform"`

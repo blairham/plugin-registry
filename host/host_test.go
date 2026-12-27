@@ -70,6 +70,12 @@ func newFixture(t *testing.T, mirror string) *fixture {
 // publish puts a signed plugin for this machine's platform at the mirror.
 func (f *fixture) publish(t *testing.T, cfg artifact.Config, body string) {
 	t.Helper()
+	f.publishAt(t, repo, cfg, body)
+}
+
+// publishAt is publish, to another repository.
+func (f *fixture) publishAt(t *testing.T, repo string, cfg artifact.Config, body string) {
+	t.Helper()
 	loc, o := f.mirror, source.Options{}
 	dst, err := source.Open(t.Context(), loc, repo, o)
 	if err != nil {

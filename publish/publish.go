@@ -23,11 +23,14 @@ import (
 
 // Options is one release.
 type Options struct {
-	Target         source.Target
-	Signer         signature.Signer
-	Requires       map[string]string
-	Version        version.Version
-	Address        address.Address
+	Target   source.Target
+	Signer   signature.Signer
+	Requires map[string]string
+	Version  version.Version
+	Address  address.Address
+	// Family is the protocol family a host-neutral plugin serves; empty for
+	// an older plugin, whose address names its host.
+	Family         string
 	MinHostVersion string
 	Binaries       []artifact.Binary
 	Protocol       int
@@ -53,6 +56,7 @@ func Publish(ctx context.Context, o Options) (ocispec.Descriptor, error) {
 	}
 	base := artifact.Config{
 		Host: o.Address.Host, Kind: o.Address.Kind, Name: o.Address.Name,
+		Family:  o.Family,
 		Version: o.Version.String(), Protocol: o.Protocol,
 		MinHostVersion: o.MinHostVersion, Requires: o.Requires,
 	}

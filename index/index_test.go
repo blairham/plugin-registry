@@ -174,6 +174,18 @@ func TestParseCatalogRefusals(t *testing.T) {
 	}
 }
 
+func TestCatalogTakesHostNeutralKeys(t *testing.T) {
+	y := "plugins:\n  cluster/provider/k3s:\n    description: x\n  cloud/aws/service/s3:\n    description: y\n"
+	c, err := index.ParseCatalog([]byte(y))
+	if err != nil || len(c.Plugins) != 2 {
+		t.Fatalf("ParseCatalog = %v, %v", c, err)
+	}
+	a, err := address.ParseQualified("acme/cloud/aws/service/s3")
+	if err != nil || index.Key(a) != "cloud/aws/service/s3" {
+		t.Fatalf("Key = %q, %v", index.Key(a), err)
+	}
+}
+
 // denied is a source whose repository listing is refused, as GHCR refuses a
 // package that is missing or private.
 type denied struct{ source.Source }
