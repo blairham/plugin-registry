@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/blairham/plugin-registry/compare/v0.6.1...v0.7.0) (2026-12-28)
+
+
+### Added
+
+* deprecate the fragment API in favor of stack-fragments ([#53](https://github.com/blairham/plugin-registry/issues/53)) ([c1cd5af](https://github.com/blairham/plugin-registry/commit/c1cd5afd6d83e5d49f737246c15f5172a2e6a9ab)), closes [#52](https://github.com/blairham/plugin-registry/issues/52)
+
 ## [0.6.1](https://github.com/blairham/plugin-registry/compare/v0.6.0...v0.6.1) (2026-12-28)
 
 
