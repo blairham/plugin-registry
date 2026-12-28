@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/blairham/plugin-registry/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+
+### Added
+
+* accept a plugin signed at its module's tag ([#42](https://github.com/blairham/plugin-registry/issues/42)) ([ec7c10b](https://github.com/blairham/plugin-registry/commit/ec7c10ba9e66f14574b944d338ffca6d6c8fa75f))
+
 ## [0.5.0](https://github.com/blairham/plugin-registry/compare/v0.4.3...v0.5.0) (2026-12-27)
 
 
