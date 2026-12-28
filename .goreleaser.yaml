@@ -41,3 +41,39 @@ archives:
 
 checksum:
   name_template: 'checksums.txt'
+
+# Keyless cosign signatures, from the release workflow's own GitHub identity:
+# no key to store or leak, and the certificate names the exact workflow and tag
+# that produced the release. Signing checksums.txt covers every archive, since
+# it lists their digests. See SECURITY.md for how to verify.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# The notes are the tag's CHANGELOG.md section, passed by release.yml with
+# --release-notes, which replaces the generated commit list. Do not set
+# `changelog.disable`: it skips the stage that reads --release-notes too.
+
+# The tagged source tarball, for building from source.
+source:
+  enabled: true
+
+release:
+  draft: false
+  replace_existing_draft: true
+  # No target_commitish: the tag already exists, and naming a commit makes
+  # GitHub treat the release as a ref write, which needs the workflows
+  # permission GITHUB_TOKEN cannot have when the range touches workflows.
+  prerelease: auto
+  mode: replace
+  footer: |
+    **Full Changelog**: https://github.com/blairham/plugin-registry/compare/{{ .PreviousTag }}...{{ .Tag }}
