@@ -21,6 +21,12 @@ plugins:
   cluster/addon/chaosmesh:
     description: Chaos Mesh, installed from its vendored chart on any provider's cluster
     source: https://github.com/blairham/cluster-providers
+  stack/engine/docker-compose:
+    description: Runs a stack with docker compose on a docker session (the compose-rigging engine)
+    source: https://github.com/blairham/compose-rigging
+  stack/engine/k8s-rigging:
+    description: Runs a stack on a Kubernetes cluster with server-side apply (the k8s-rigging engine)
+    source: https://github.com/blairham/k8s-rigging
   stack/fragment-resolver/default:
     description: Resolves and pins a stack's fragments (stack-fragments' default resolver)
     source: https://github.com/blairham/stack-fragments
@@ -36,6 +42,16 @@ plugins:
   kind-compose/source/fragments:
     description: Render kind-compose fragments into a project
     source: https://github.com/blairham/kind-fragments
+    deprecated:
+      0.0.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.1.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.2.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.3.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.4.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.5.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.6.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.6.1: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
+      0.7.0: kind-compose 0.20 removes the source plugin kind; use stack fragments (use:) instead
   kind-compose/fragment/zookeeper:
     description: Apache ZooKeeper, one node
     source: https://github.com/blairham/kind-fragments
