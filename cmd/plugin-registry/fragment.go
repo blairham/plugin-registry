@@ -24,7 +24,14 @@ import (
 
 type publishFragmentCommand struct{ ui cli.Ui }
 
-func (c *publishFragmentCommand) Synopsis() string { return "Publish and sign one fragment version" }
+// deprecation is what publish fragment prints before it publishes.
+const deprecation = "Warning: publish fragment is deprecated. Fragments moved to " +
+	"github.com/blairham/stack-fragments: publish with its `stack-fragments pack` instead. " +
+	"This command still works, for repositories that have not moved yet."
+
+func (c *publishFragmentCommand) Synopsis() string {
+	return "Publish and sign one fragment version (deprecated)"
+}
 
 func (c *publishFragmentCommand) Help() string {
 	return `Usage: plugin-registry publish fragment -address=<ns>/<host>/fragment/<name>
@@ -79,6 +86,7 @@ func (c *publishFragmentCommand) Run(args []string) int {
 		c.ui.Error(err.Error() + "\n\n" + c.Help())
 		return 1
 	}
+	c.ui.Warn(deprecation)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err = c.publish(ctx, o); err != nil {
@@ -113,6 +121,7 @@ func (c *publishFragmentCommand) publish(ctx context.Context, o publishFragmentO
 	if err != nil {
 		return err
 	}
+	//nolint:staticcheck // the deprecated command publishes through the deprecated call
 	d, err := publish.Fragment(ctx, publish.FragmentOptions{
 		Target: dst, Signer: signer, Address: a, Version: v, Requires: req, Files: files,
 	})

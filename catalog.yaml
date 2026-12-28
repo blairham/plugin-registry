@@ -21,6 +21,9 @@ plugins:
   cluster/addon/chaosmesh:
     description: Chaos Mesh, installed from its vendored chart on any provider's cluster
     source: https://github.com/blairham/cluster-providers
+  stack/fragment-resolver/default:
+    description: Resolves and pins a stack's fragments (stack-fragments' default resolver)
+    source: https://github.com/blairham/stack-fragments
   chaos-lab/provider/kind-compose:
     description: Run chaos-lab scenarios against a kind-compose project
     source: https://github.com/blairham/kind-compose-provider

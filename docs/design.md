@@ -758,6 +758,14 @@ Existing users have kind-compose-provider and k3s-provider installed by brew, on
 
 ## Fragments
 
+> **Deprecated.** Fragments moved to [stack-fragments](https://github.com/blairham/stack-fragments),
+> which owns the format, resolution, the lock and a registry protocol, and resolves through its own
+> plugin, `blairham/stack/fragment-resolver/default`. This module's fragment API (`host`'s
+> `FragmentUse`, `EnsureFragments`, `UpdateFragments` and `Fragment`, `hostcmd.Options.Fragments`,
+> `publish.Fragment`) is marked `Deprecated:` and `publish fragment` warns. Everything below still
+> works, unchanged, for hosts and repositories that have not moved yet; it is removed only after
+> they have.
+
 Fragments, shared parameterized service definitions, are designed in kind-compose
 (`blairham/kind-compose`, `docs/design-fragments.md`). There a **source plugin**, a second kind-compose
 plugin kind beside target providers, renders them into compose services. chaos-lab never sees one.

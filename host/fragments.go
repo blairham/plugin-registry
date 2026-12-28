@@ -24,6 +24,9 @@ import (
 var ErrFragmentPlugins = errors.New("fragments need plugins the project does not provide")
 
 // FragmentUse is one fragment a project uses directly, as its config says it.
+//
+// Deprecated: fragments moved to github.com/blairham/stack-fragments, resolved through the plugin
+// blairham/stack/fragment-resolver/default. This stays for hosts that have not moved yet.
 type FragmentUse struct {
 	// Name is the instance name.
 	Name string
@@ -38,6 +41,9 @@ type FragmentUse struct {
 // lock does not already answer. Then it checks that the project requires every
 // plugin those fragments need, at a pinned version each fragment allows: a
 // fragment never adds a plugin to the lock.
+//
+// Deprecated: fragments moved to github.com/blairham/stack-fragments, resolved through the plugin
+// blairham/stack/fragment-resolver/default. This stays for hosts that have not moved yet.
 func (h *Host) EnsureFragments(ctx context.Context, uses []FragmentUse) (resolve.FragmentResult, error) {
 	return h.changeFragments(ctx, uses,
 		func(r *resolve.Resolver, l *lock.Lock, roots []resolve.FragmentRequirement) (resolve.FragmentResult, error) {
@@ -48,6 +54,9 @@ func (h *Host) EnsureFragments(ctx context.Context, uses []FragmentUse) (resolve
 // UpdateFragments moves fragment pins to the highest versions their
 // requirements allow (only the named fragments, when any are given), and
 // writes the lock.
+//
+// Deprecated: fragments moved to github.com/blairham/stack-fragments, resolved through the plugin
+// blairham/stack/fragment-resolver/default. This stays for hosts that have not moved yet.
 func (h *Host) UpdateFragments(
 	ctx context.Context,
 	uses []FragmentUse,
@@ -72,6 +81,9 @@ func (h *Host) UpdateFragments(
 
 // Fragment returns the files the lock pins for the fragment at addr, fetching
 // them only if the cache lacks them.
+//
+// Deprecated: fragments moved to github.com/blairham/stack-fragments, resolved through the plugin
+// blairham/stack/fragment-resolver/default. This stays for hosts that have not moved yet.
 func (h *Host) Fragment(ctx context.Context, addr string) (artifact.Fragment, error) {
 	a, err := h.Parse(addr)
 	if err != nil {

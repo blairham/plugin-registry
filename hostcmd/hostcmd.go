@@ -44,7 +44,10 @@ type Options struct {
 	// Fragments, when set, returns the fragments the project uses directly.
 	// init then pins them (transitively) after its plugins, and update moves
 	// their pins too. A host with no fragments leaves it nil.
-	Fragments func() ([]host.FragmentUse, error)
+	//
+	// Deprecated: fragments moved to github.com/blairham/stack-fragments, resolved through the
+	// plugin blairham/stack/fragment-resolver/default. This stays for hosts that have not moved yet.
+	Fragments func() ([]host.FragmentUse, error) //nolint:staticcheck // deprecated with it
 }
 
 // Commands returns the shared commands, keyed as hashicorp/cli expects.
@@ -208,7 +211,7 @@ func runInit(c *command, args []string) int {
 		if ferr != nil {
 			return c.fail(ferr)
 		}
-		res, ferr := h.EnsureFragments(ctx, uses)
+		res, ferr := h.EnsureFragments(ctx, uses) //nolint:staticcheck // kept until hosts move off fragments
 		if ferr != nil {
 			return c.fail(ferr)
 		}
@@ -273,7 +276,7 @@ func runUpdate(c *command, args []string) int {
 		if ferr != nil {
 			return c.fail(ferr)
 		}
-		res, ferr := h.UpdateFragments(ctx, uses, fragments...)
+		res, ferr := h.UpdateFragments(ctx, uses, fragments...) //nolint:staticcheck // kept until hosts move off fragments
 		if ferr != nil {
 			return c.fail(ferr)
 		}

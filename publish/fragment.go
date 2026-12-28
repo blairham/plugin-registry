@@ -19,6 +19,9 @@ import (
 )
 
 // FragmentOptions is one fragment release.
+//
+// Deprecated: fragments moved to github.com/blairham/stack-fragments, resolved through the plugin
+// blairham/stack/fragment-resolver/default. This stays for hosts that have not moved yet.
 type FragmentOptions struct {
 	Target   source.Target
 	Signer   signature.Signer
@@ -31,6 +34,9 @@ type FragmentOptions struct {
 // Fragment pushes and signs one fragment version, returning its manifest
 // descriptor. Like Publish, a run whose signing failed is finished by running
 // it again with the same content.
+//
+// Deprecated: fragments moved to github.com/blairham/stack-fragments, published with its pack
+// command. This stays for repositories that have not moved yet.
 func Fragment(ctx context.Context, o FragmentOptions) (ocispec.Descriptor, error) {
 	if o.Signer == nil {
 		return ocispec.Descriptor{}, errors.New("publish: no signer")
