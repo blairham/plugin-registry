@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/blairham/plugin-registry/compare/v0.6.0...v0.6.1) (2026-12-28)
+
+
+### Fixed
+
+* **release:** sign checksums.txt, and add the standard community files ([#48](https://github.com/blairham/plugin-registry/issues/48)) ([989d268](https://github.com/blairham/plugin-registry/commit/989d26844b9f0a89f8b9169c24ee74b220c8cdc1)), closes [#47](https://github.com/blairham/plugin-registry/issues/47)
+
 ## [0.6.0](https://github.com/blairham/plugin-registry/compare/v0.5.0...v0.6.0) (2026-12-28)
 
 
