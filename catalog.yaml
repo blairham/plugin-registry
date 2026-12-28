@@ -9,6 +9,18 @@
 #   deprecated:
 #     0.6.0: use 0.7
 plugins:
+  cluster/provider/k3s:
+    description: k3s clusters, one server in one docker container
+    source: https://github.com/blairham/cluster-providers
+  cluster/provider/vcluster:
+    description: Virtual clusters layered on a host cluster from any provider
+    source: https://github.com/blairham/cluster-providers
+  cluster/provider/eks:
+    description: EKS clusters; attaches by default and creates only when asked
+    source: https://github.com/blairham/cluster-providers
+  cluster/addon/chaosmesh:
+    description: Chaos Mesh, installed from its vendored chart on any provider's cluster
+    source: https://github.com/blairham/cluster-providers
   chaos-lab/provider/kind-compose:
     description: Run chaos-lab scenarios against a kind-compose project
     source: https://github.com/blairham/kind-compose-provider
