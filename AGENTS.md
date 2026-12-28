@@ -37,7 +37,7 @@ built (step 6, moving the chaos-lab providers onto a kind-aws target, is in prog
 | `devconfig` | The user's dev files, the shared one (`$XDG_CONFIG_HOME/plugin-registry/dev.yaml`, what `dev link` writes) and a host's own (`$XDG_CONFIG_HOME/<host>/dev.yaml`, `-host-only`, wins): overrides and trusted dev keys |
 | `host` | What a host embeds: `Plugin(addr)` (dev override, else lock, pinning first unless frozen), `Ensure`, `Update`, `Mirror`, `Prune`, `LoadDev`, mirrors, trust, compatibility; `EnsureFragments`, `UpdateFragments`, `Fragment`, and the check that a project requires its fragments' plugins |
 | `hostcmd` | The shared commands (hashicorp/cli): init, update, `<group> list/search/path/mirror`, cache prune, dev link/unlink/list/trust; init and update pin a host's fragments when `Options.Fragments` is set |
-| `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `publish fragment`, `index build`, `dev keygen` |
+| `cmd/plugin-registry` | The CLI release workflows and plugin authors run: `publish`, `publish fragment` (deprecated: fragments moved to stack-fragments), `index build`, `dev keygen` |
 | `trustroot` | The embedded Sigstore trusted root; refresh with `go generate ./trustroot` (network) |
 
 `PLUGIN_REGISTRY_IT_GHCR=1 go test -run TestGHCR ./source` reads a public package from

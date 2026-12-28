@@ -133,3 +133,14 @@ func mustPath(t *testing.T) string {
 	}
 	return p
 }
+
+// TestPublishFragmentWarns checks the deprecated command says where
+// fragments went before it does anything, even when it then fails.
+func TestPublishFragmentWarns(t *testing.T) {
+	dir := t.TempDir()
+	out := cmd(t, 1, "publish", "fragment", "-to=oci-layout://"+dir, "-address=acme/kind-compose/fragment/db",
+		"-version=0.1.0", "-files="+filepath.Join(dir, "missing.tar"))
+	if !strings.Contains(out, "publish fragment is deprecated") || !strings.Contains(out, "stack-fragments pack") {
+		t.Fatalf("no deprecation warning:\n%s", out)
+	}
+}
