@@ -172,8 +172,16 @@ func TestKeylessFragment(t *testing.T) {
 			version: "3.7.1", want: "not from",
 		},
 		{
-			name: "a plugin at a prefixed tag", addr: plugin, identity: pluginFlow + "@refs/tags/kafka/v3.7.1",
-			version: "3.7.1", want: "SAN",
+			// The policy's plugin identity is in the old form, ending at
+			// "@refs/tags/v": it refuses, and says how to accept the plugin.
+			name: "a plugin at its own tag, under an old-form entry", addr: plugin,
+			identity: pluginFlow + "@refs/tags/kafka/v3.7.1",
+			version:  "3.7.1", want: `namespace "acme" (issuer ` + issuer + `) has identity`,
+		},
+		{
+			name: "a plugin at a module tag, under an old-form entry", addr: plugin,
+			identity: pluginFlow + "@refs/tags/plugins/kafka/v3.7.1",
+			version:  "3.7.1", want: `change the identity to end in "@refs/tags/"`,
 		},
 		{
 			name: "a plugin by the fragment workflow", addr: plugin, identity: fragmentFlow + "@refs/tags/v3.7.1",
@@ -194,8 +202,7 @@ func TestKeylessFragment(t *testing.T) {
 			if perr != nil {
 				t.Fatal(perr)
 			}
-			want := wanted{refs: TagRefs(tt.addr, ver), fragment: tt.addr.Kind == FragmentKind}
-			s, verr := v.verifyEntity(e, "acme", want, sum[:])
+			s, verr := v.verifyEntity(e, "acme", wantedFor(tt.addr, ver), sum[:])
 			if tt.want == "" {
 				if verr != nil {
 					t.Fatalf("refused: %v", verr)
@@ -216,8 +223,9 @@ func TestKeylessFragment(t *testing.T) {
 }
 
 // TestKeylessPluginTag: under a policy whose identity accepts any tag, a
-// plugin is still refused at a fragment-style tag. The tag is checked by the
-// code, not only by the default identity.
+// plugin is accepted at its repository's tag, its own tag and a module tag
+// naming it, and refused at a tag for another plugin or another version.
+// The tag is checked by the code, not only by the identity.
 func TestKeylessPluginTag(t *testing.T) {
 	vs, err := ca.NewVirtualSigstore()
 	if err != nil {
@@ -238,12 +246,53 @@ func TestKeylessPluginTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := vs.Sign(workflow+"@refs/tags/kafka/v3.7.1", issuer, index)
+	for _, tt := range []struct {
+		ref      string
+		accepted bool
+	}{
+		{"refs/tags/v3.7.1", true},
+		{"refs/tags/kafka/v3.7.1", true},
+		{"refs/tags/plugins/kafka/v3.7.1", true},
+		{"refs/tags/a/b/kafka/v3.7.1", true},
+		{"refs/tags/zookeeper/v3.7.1", false},
+		{"refs/tags/plugins/zookeeper/v3.7.1", false},
+		{"refs/tags/plugins/kafka/v3.7.0", false},
+		{"refs/tags/plugins/xkafka/v3.7.1", false},
+		{"refs/tags/plugins//kafka/v3.7.1", false},
+		{"refs/heads/plugins/kafka/v3.7.1", false},
+	} {
+		e, serr := vs.Sign(workflow+"@"+tt.ref, issuer, index)
+		if serr != nil {
+			t.Fatal(serr)
+		}
+		_, verr := v.verifyEntity(e, "acme", wantedFor(plugin, ver), sum[:])
+		if (verr == nil) != tt.accepted {
+			t.Errorf("a plugin signed at %s: %v, want accepted %v", tt.ref, verr, tt.accepted)
+		}
+		if got := SignedFrom(plugin, ver, tt.ref); got != tt.accepted {
+			t.Errorf("SignedFrom(%s) = %v, want %v", tt.ref, got, tt.accepted)
+		}
+	}
+}
+
+// TestFragmentsKeepTheirTags: a fragment is not accepted at a module tag;
+// only its repository's tag and its own.
+func TestFragmentsKeepTheirTags(t *testing.T) {
+	kafka, err := address.Parse("kind-compose/fragment/kafka", address.Defaults{Namespace: "acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = v.verifyEntity(e, "acme", wanted{refs: TagRefs(plugin, ver)}, sum[:])
-	if err == nil || !strings.Contains(err.Error(), "not from refs/tags/v3.7.1") {
-		t.Fatalf("a plugin signed at a fragment's tag: %v", err)
+	ver, err := version.Parse("3.7.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[string]bool{
+		"refs/tags/v3.7.1":               true,
+		"refs/tags/kafka/v3.7.1":         true,
+		"refs/tags/plugins/kafka/v3.7.1": false,
+	} {
+		if got := SignedFrom(kafka, ver, ref); got != want {
+			t.Errorf("SignedFrom(fragment, %s) = %v, want %v", ref, got, want)
+		}
 	}
 }
