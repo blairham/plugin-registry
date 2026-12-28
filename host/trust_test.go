@@ -10,9 +10,9 @@ import (
 	"github.com/blairham/plugin-registry/host"
 )
 
-// TestDefaultTrust: a plugin is trusted only from publish-plugin.yml; a
-// fragment also from publish-fragment.yml, and at its own tag. Which tag a
-// version needs is signature.TagRefs's to check.
+// TestDefaultTrust: a plugin is trusted only from publish-plugin.yml, at any
+// tag; a fragment also from publish-fragment.yml. Which tag a
+// version needs is signature.SignedFrom's to check.
 func TestDefaultTrust(t *testing.T) {
 	tr := host.DefaultTrust("acme")
 	plugin := regexp.MustCompile(tr.Identity)
@@ -24,7 +24,8 @@ func TestDefaultTrust(t *testing.T) {
 	}{
 		{repo + "publish-plugin.yml@refs/tags/v0.2.0", true, true},
 		{repo + "publish-fragment.yml@refs/tags/kafka/v3.7.1", false, true},
-		{repo + "publish-plugin.yml@refs/tags/kafka/v3.7.1", false, true},
+		{repo + "publish-plugin.yml@refs/tags/kafka/v3.7.1", true, true},
+		{repo + "publish-plugin.yml@refs/tags/plugins/kafka/v3.7.1", true, true},
 		{repo + "publish-fragment.yml@refs/heads/main", false, false},
 		{repo + "release.yml@refs/tags/v0.2.0", false, false},
 		{"https://github.com/evil/fragments/.github/workflows/publish-fragment.yml@refs/tags/v0.2.0", false, false},

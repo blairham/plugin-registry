@@ -433,7 +433,7 @@ every run.
 trust:
   - namespace: blairham
     issuer: https://token.actions.githubusercontent.com
-    identity: ^https://github\.com/blairham/[^/]+/\.github/workflows/publish-plugin\.yml@refs/tags/v
+    identity: ^https://github\.com/blairham/[^/]+/\.github/workflows/publish-plugin\.yml@refs/tags/
     # optional: matched instead of identity for a fragment
     fragmentIdentity: ^https://github\.com/blairham/[^/]+/\.github/workflows/publish-(plugin|fragment)\.yml@refs/tags/
 ```
@@ -443,6 +443,12 @@ from `publish-plugin.yml`, and a fragment from that or `publish-fragment.yml`, s
 ships only fragments need not name its workflow after plugins. An entry without `fragmentIdentity`
 holds fragments to `identity`. A plugin from any other namespace must be trusted
 explicitly; resolving one that is not is an error, not a prompt.
+
+Both identities end at `@refs/tags/`: which tag a version must be signed from is the code's check
+(below), not the identity's. An entry written before plugins could be signed at a module tag ends
+its `identity` at `@refs/tags/v`, and so refuses a plugin signed at, say,
+`refs/tags/plugins/k3s/v0.1.0`; that refusal names the entry and says to end its identity at
+`@refs/tags/`.
 
 ### Signatures
 
@@ -473,11 +479,13 @@ as community discussion #181783). So nothing here relies on tags staying put.
 2. **`update` refuses a moved tag.** If a version already in the lock now resolves to a different
    digest, `update` stops and prints both digests instead of taking the new one.
 3. **A first resolve checks provenance.** The signing certificate must name the expected repository
-   and a ref of exactly `refs/tags/v<version>`, or, for a fragment, `refs/tags/<name>/v<version>`
-   (Go's convention for a module in a subdirectory), so one repository can publish several
-   fragments, each with its own versions. A digest signed by another workflow, from a branch, for a
-   different version, or, for a fragment, at another fragment's tag is refused. A plugin is never
-   accepted at a prefixed tag.
+   and a ref of exactly `refs/tags/v<version>` or `refs/tags/<name>/v<version>` (Go's convention
+   for a module in a subdirectory), so one repository can publish several fragments or plugins,
+   each with its own versions. A plugin may also be signed at a deeper module tag,
+   `refs/tags/<dir>/<name>/v<version>` (`plugins/k3s/v0.1.0`), whose last directory is its name; a
+   fragment may not (`signature.SignedFrom`). The version and the name are in the ref either way. A
+   digest signed by another workflow, from a branch, for a different version, or at another plugin's
+   or fragment's tag is refused.
 4. **Two digests for one version are caught.** `update` checks the transparency log and the index for
    a second digest signed for the same version, and refuses the version if it finds one.
 
@@ -694,8 +702,9 @@ any other host is reached anonymously even when it asks for credentials, so a mi
 Each plugin's existing release (release-please, then GoReleaser) builds the binaries and attaches
 them to the GitHub release. A separate workflow in the plugin's repository, `publish-plugin.yml`,
 then publishes them as a plugin. It runs on the release's `published` event, so it runs **at the
-tag**: its OIDC identity, and so the certificate's subject, ends in `@refs/tags/v<version>`, which
-is what a host requires. (The release itself runs from release-please's push to `main`, so a
+tag**: its OIDC identity, and so the certificate's subject, ends in `@refs/tags/v<version>` (or,
+for a plugin released as one module of several, `@refs/tags/<dir>/<name>/v<version>`), which is
+what a host requires. (The release itself runs from release-please's push to `main`, so a
 signature made there would carry `@refs/heads/main` and no host would accept it.) It:
 
 1. waits for the release's archives and `checksums.txt`, and checks them against it;

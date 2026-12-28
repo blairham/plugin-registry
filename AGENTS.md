@@ -60,8 +60,12 @@ ghcr.io; it is skipped otherwise.
   on a catalog change, and when a plugin's `publish-plugin.yml` dispatches `plugin-released`. Hosts
   trust the index only when it is signed by that workflow on `main`.
 - A plugin is published by `publish-plugin.yml` in its own repository, on the release's `published`
-  event, so its signature carries `@refs/tags/v<version>`. It cannot be a reusable workflow here:
+  event, so its signature carries `@refs/tags/v<version>`, or for one module of several
+  `@refs/tags/[<dir>/]<name>/v<version>` (`signature.SignedFrom`). It cannot be a reusable workflow here:
   the certificate would then name this repository's workflow and ref instead.
 - A fragment is published the same way, by `publish-plugin.yml` or `publish-fragment.yml`, at either
   its repository's `v<version>` tag or its own `<name>/v<version>` (`signature.TagRefs`; the
-  default trust's `FragmentIdentity`). A plugin is accepted only from `publish-plugin.yml` at `v<version>`.
+  default trust's `FragmentIdentity`). A plugin is accepted only from `publish-plugin.yml`, at
+  `v<version>`, `<name>/v<version>` or a module tag `<dir>/<name>/v<version>`; both default
+  identities end at `@refs/tags/`, and an old-form entry ending at `@refs/tags/v` that refuses a
+  module tag says how to fix it.
