@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/blairham/plugin-registry/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+
+### Added
+
+* **catalog:** index the stack engine plugins and deprecate kind-compose/source/fragments ([#58](https://github.com/blairham/plugin-registry/issues/58)) ([ba37958](https://github.com/blairham/plugin-registry/commit/ba379585896ac234e9f0a93e0208914c435fd3ce))
+
 ## [0.7.0](https://github.com/blairham/plugin-registry/compare/v0.6.1...v0.7.0) (2026-12-28)
 
 
