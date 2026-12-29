@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/blairham/plugin-registry/compare/v0.8.0...v0.9.0) (2026-12-29)
+
+
+### Added
+
+* **index:** -identity sets the identity the current index is verified against ([#60](https://github.com/blairham/plugin-registry/issues/60)) ([b81b027](https://github.com/blairham/plugin-registry/commit/b81b02792d626b64c53f8d31bf08c949a3e0f795))
+
 ## [0.8.0](https://github.com/blairham/plugin-registry/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 
