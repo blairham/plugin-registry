@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -50,6 +51,11 @@ Options:
   -registry=<location>  ghcr.io (default), http://host:port, or oci-layout:///dir.
   -push                 Push and sign instead of printing.
   -dev-key=<path>       Sign with this key, and trust it for the current index.
+  -identity=<regexp>    The certificate identity the current index must be
+                        signed by. Default: the index workflow of
+                        <ns>/plugin-registry on main, as hosts expect. Set it
+                        when another workflow builds the index, to the
+                        identity that namespace's hosts trust.
 `
 }
 
@@ -58,7 +64,22 @@ type indexBuildOptions struct {
 	Catalog   string `long:"catalog"`
 	Registry  string `long:"registry"  default:"ghcr.io"`
 	DevKey    string `long:"dev-key"`
+	Identity  string `long:"identity"`
 	Push      bool   `long:"push"`
+}
+
+// indexTrust is the policy the current index is verified against:
+// host.IndexTrust, with -identity in place of its identity when given.
+func indexTrust(o indexBuildOptions) (host.Trust, error) {
+	t := host.IndexTrust(o.Namespace)
+	if o.Identity == "" {
+		return t, nil
+	}
+	if _, err := regexp.Compile(o.Identity); err != nil {
+		return host.Trust{}, fmt.Errorf("-identity: %w", err)
+	}
+	t.Identity = o.Identity
+	return t, nil
 }
 
 func (c *indexBuildCommand) Run(args []string) int {
@@ -66,6 +87,9 @@ func (c *indexBuildCommand) Run(args []string) int {
 	rest, err := hostcmd.ParseFlags(&o, args)
 	if err == nil && (len(rest) != 0 || o.Namespace == "" || o.Catalog == "") {
 		err = errors.New("-namespace and -catalog are required")
+	}
+	if err == nil {
+		_, err = indexTrust(o)
 	}
 	if err != nil {
 		c.ui.Error(err.Error() + "\n\n" + c.Help())
@@ -154,7 +178,11 @@ func (c *indexBuildCommand) previous(
 	if err != nil {
 		return nil, err
 	}
-	v := &signature.Verifier{Root: tr, Policies: []signature.Policy{signature.Policy(host.IndexTrust(o.Namespace))}}
+	trust, err := indexTrust(o)
+	if err != nil {
+		return nil, err
+	}
+	v := &signature.Verifier{Root: tr, Policies: []signature.Policy{signature.Policy(trust)}}
 	if o.DevKey != "" {
 		pub, perr := publicKeyFor(o.DevKey)
 		if perr != nil {

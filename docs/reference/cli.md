@@ -114,10 +114,17 @@ Options:
   -registry=<location>  ghcr.io (default), http://host:port, or oci-layout:///dir.
   -push                 Push and sign instead of printing.
   -dev-key=<path>       Sign with this key, and trust it for the current index.
+  -identity=<regexp>    The certificate identity the current index must be
+                        signed by. Default: the index workflow of
+                        <ns>/plugin-registry on main, as hosts expect. Set it
+                        when another workflow builds the index, to the
+                        identity that namespace's hosts trust.
 ```
 
 Because the current index is read and verified first, a build against a layout that already holds a
-dev-signed index needs `-dev-key` even without `-push`. This repository's `catalog.yaml` is the
+dev-signed index needs `-dev-key` even without `-push`. A namespace whose index another repository's
+workflow builds (its hosts set `Host.IndexTrust` to match) passes that workflow's identity as
+`-identity`, or every build after the first fails to verify the index it replaces. This repository's `catalog.yaml` is the
 catalog `.github/workflows/index.yml` builds `ghcr.io/blairham/registry-index` from.
 
 ### dev keygen
